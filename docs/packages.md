@@ -1436,38 +1436,57 @@ err := m.Send(ctx, mailer.Message{
 
 ## mailer/surat
 
-**Tujuan**: cetakan surel HTML bermerek yang seragam lintas service — kepala wordmark, kartu isi, kotak kode (OTP), tombol CTA, catatan, kaki "surel otomatis" — plus versi text/plain untuk multipart. Stdlib only.
+**Tujuan**: cetakan surel HTML bermerek yang seragam lintas service — kerangka **Sampul Indigo** (v0.0.71): sampul pekat berpola (logo, eyebrow status, judul, sorotan/kode, tombol CTA) + badan putih (sapaan, paragraf, rincian, langkah, tautan cadangan, bantuan, catatan) + kaki "surel otomatis" — plus versi text/plain untuk multipart. Stdlib only.
 
 ### Types
 
 ```go
 type Merek struct {
-    Nama    string // wordmark pita kepala, mis. "Go Ngaji"
-    Tagline string // teks kecil di samping wordmark (opsional)
+    Nama    string // wordmark di sampul + kaki, mis. "Go Ngaji"
+    Tagline string // TIDAK lagi dirender sejak v0.0.71 (dipertahankan untuk kompatibilitas)
+    LogoURL string // PNG putih 26x26 di sampul (opsional)
 
-    WarnaPrimer string // tombol CTA + tautan
-    WarnaPekat  string // pita kepala + teks kode
-    WarnaAksen  string // garis tipis bawah kepala
+    WarnaPrimer string // tautan + angka langkah di badan
+    WarnaPekat  string // latar sampul
+    WarnaAksen  string // tombol CTA + garis pendek + eyebrow NadaInfo
+    PolaURL     string // PNG pola sampul (petak 20px, sediakan 40x40); kosong = polos
 
-    BasisURL      string // tautan wordmark di kaki
-    TautanBantuan string // opsional; menambah baris "Butuh bantuan?"
+    BasisURL         string // tautan wordmark di kaki
+    TautanBantuan    string // opsional; menambah "Butuh bantuan? Tanya Jawab"
+    TautanBantuanEN  string // pengganti untuk surel Inggris
+    TautanPengaturan string // opsional; menambah "Atur notifikasi" di kaki
 }
 
 type Surat struct {
-    Judul        string   // kepala kartu (subjek diatur pemanggil)
-    Teks         string   // isi polos; "\n\n" = paragraf; di-escape otomatis
+    Bahasa       string   // "id" (bawaan) | "en"
+    Judul        string   // judul besar di sampul (subjek diatur pemanggil)
+    Preheader    string   // cuplikan kotak masuk (kosong = diturunkan)
+    Status       string   // eyebrow huruf kapital; Nada memilih warnanya
+    Nada         Nada
+    Sorotan      string   // fakta utama besar di sampul (jadwal/nominal/nilai)
+    SorotanKet   string   // keterangan kecil di bawah sorotan
+    Kode         string   // sorotan monospace di sampul (OTP/voucher/kode unduh)
+    KodeKeterangan string
+    Sapaan       string   // baris pembuka di badan, mis. SapaanSalam("Budi")
+    Teks         string   // isi polos; "
+
+" = paragraf; di-escape otomatis
     ParagrafHTML []string // alternatif Teks bila butuh markup sendiri
-    Kode         string   // kotak kode besar (OTP/kode unduh); kosong = tanpa kotak
-    CTALabel     string   // tombol; kosong = tanpa tombol
+    Rincian      []Baris  // tabel label/nilai
+    Langkah      []string // "Yang terjadi selanjutnya"
+    CTALabel     string   // tombol di sampul; kosong = tanpa tombol
     CTAURL       string
-    Catatan      string   // teks kecil redup di bawah isi
+    Bantuan, BantuanLabel, BantuanURL string // kotak sekunder di badan
+    Catatan      string   // teks kecil redup bergaris atas
+    Alasan       string   // "Kamu menerima surel ini karena ..." di kaki
 }
 ```
 
 ### Functions
 
 ```go
-func GoNgaji(basisURL string) Merek      // merek bawaan Go Ngaji (indigo + emas)
+func GoNgaji(basisURL string) Merek      // merek bawaan Go Ngaji (indigo + emas + pola Titik Harakat)
+func SapaanSalam(nama string) string     // "Assalamu’alaikum Budi,"
 func (s Surat) HTML(m Merek) string      // dokumen surel utuh
 func (s Surat) TeksPolos() string        // versi text/plain (multipart)
 ```
@@ -1477,10 +1496,14 @@ func (s Surat) TeksPolos() string        // versi text/plain (multipart)
 ```go
 m := surat.GoNgaji("https://learning.gongaji.id")
 s := surat.Surat{
-    Judul:    "Termin 2 jatuh tempo",
-    Teks:     "Assalamu'alaikum Budi,\n\nTermin 2 jatuh tempo 28 Agustus.",
-    CTALabel: "Lihat Tagihan",
-    CTAURL:   "https://learning.gongaji.id/tagihan",
+    Judul:      "Termin 2 jatuh tempo",
+    Status:     "Menunggu pembayaran", Nada: surat.NadaTunggu,
+    Sorotan:    "Rp450.000",
+    SorotanKet: "Jatuh tempo Jumat, 28 Agustus 2026",
+    Sapaan:     surat.SapaanSalam("Budi"),
+    Teks:       "Termin 2 untuk kelas Pemula 1 jatuh tempo pekan ini.",
+    CTALabel:   "Bayar Tagihan",
+    CTAURL:     "https://learning.gongaji.id/tagihan",
 }
 err := mail.Send(ctx, mailer.Message{
     To: []string{to}, Subject: s.Judul,
@@ -1490,9 +1513,10 @@ err := mail.Send(ctx, mailer.Message{
 
 ### Gotchas
 
-- **Tabel + CSS inline, bukan `<style>`/flex/grid** — klien surel (Outlook, Gmail) memangkas `<style>` dan mengabaikan layout modern. Jangan "merapikan" markup hasil render.
-- **"Interaktif" dalam surel = tombol tautan** — JavaScript diblokir semua klien. Di bawah tombol selalu tercetak tautan mentah cadangan.
-- **Semua isi di-escape** (`Judul`, `Teks`, `Kode`, label/URL CTA, identitas merek). `ParagrafHTML` satu-satunya jalur markup mentah — isi hanya dengan markup milik sendiri, bukan input user.
+- **Tabel + CSS inline, bukan flex/grid** — klien surel (Outlook, Gmail) memangkas `<style>` dan mengabaikan layout modern. Satu-satunya `<style>` berisi lapisan opsional ponsel (≤480px) + mode gelap; tanpanya surel tetap utuh. Jangan "merapikan" markup hasil render.
+- **"Interaktif" dalam surel = tombol tautan** — JavaScript diblokir semua klien. Tombol ada di sampul; tautan mentah cadangannya tercetak di badan.
+- **Pola sampul = PNG ber-hosting, bukan SVG** (Gmail tidak merender SVG). Dipasang lewat `background=`/`bgcolor=` + CSS inline; klien yang memblokir gambar menampilkan warna pekat polos. Teks yang menunjuk tombol harus berkata "di atas", bukan "di bawah".
+- **Semua isi di-escape** (`Judul`, `Teks`, `Sorotan`, `Kode`, label/URL CTA, identitas merek). `ParagrafHTML` satu-satunya jalur markup mentah — isi hanya dengan markup milik sendiri, bukan input user. `Kode` tidak pernah masuk preheader.
 - **Package tidak membaca env** — service pemanggil yang menentukan `Merek` dan basis URL (pola DI framework).
 
 ---

@@ -1,21 +1,38 @@
 // Package surat merender surel HTML bermerek yang seragam lintas service
 // GoNgaji — beserta versi text/plain untuk multipart.
 //
-// Kerangkanya "kartu + tabel rincian": pita kepala (logo + wordmark), garis
-// aksen, lalu satu kartu berisi chip status, judul, sapaan bernama, paragraf,
-// kotak kode, tabel rincian label/nilai, langkah bernomor ("yang terjadi
-// selanjutnya"), tombol CTA + tautan mentah cadangan, kotak bantuan sekunder,
-// dan catatan; di bawah kartu, kaki "surel otomatis" + alasan menerima. Satu
-// kerangka untuk SEMUA tipe notifikasi: bagian yang kosong tidak dirender.
+// Kerangkanya "Sampul Indigo" (keputusan pemilik produk 1 Des 2026):
+//
+//   - SAMPUL berwarna Merek.WarnaPekat (bisa berpola lewat Merek.PolaURL):
+//     logo + wordmark, eyebrow status (huruf kapital, warnanya ikut Nada),
+//     judul besar, garis aksen pendek, SOROTAN (fakta utama yang besar: jadwal,
+//     nominal, nilai — atau Kode monospace) + keterangannya, lalu tombol CTA
+//     beraksen DI DALAM sampul.
+//   - BADAN putih: sapaan bernama, paragraf, tabel rincian label/nilai, langkah
+//     bernomor ("yang terjadi selanjutnya"), tautan mentah cadangan tombol,
+//     kotak bantuan sekunder, dan catatan bergaris atas.
+//   - KAKI: alasan menerima + "Atur notifikasi" (bila ada), "surel otomatis",
+//     Tanya Jawab, hak cipta.
+//
+// Satu kerangka untuk SEMUA tipe notifikasi: bagian yang kosong tidak
+// dirender, jadi pemanggil lama (tanpa Sorotan) tetap jalan apa adanya.
 //
 // HTML surel bukan HTML web: klien surel (terutama Outlook & Gmail) memangkas
 // <style>, mengabaikan flex/grid, dan memblokir JavaScript sepenuhnya. Karena
 // itu cetakannya tabel role=presentation + CSS inline, lebar 600px, tumpukan
 // font sistem, tombol "antipeluru" (<td> berwarna + <a>), dan "interaktif"
-// dalam surel berarti tombol tautan — bukan skrip. Satu-satunya <style> adalah
-// lapisan mode gelap opsional: gaya inline tetap palet terang yang lengkap,
-// sedangkan klien yang menghormati prefers-color-scheme (Apple Mail,
-// Outlook.com) menimpanya lewat kelas sb-*.
+// dalam surel berarti tombol tautan — bukan skrip. Satu-satunya <style> berisi
+// dua lapisan opsional: (1) ponsel ≤480px — sisi lebih sempit, judul lebih
+// kecil, tombol selebar kartu; (2) mode gelap — gaya inline tetap palet terang
+// yang lengkap, sedangkan klien yang menghormati prefers-color-scheme (Apple
+// Mail, Outlook.com) menimpanya lewat kelas sb-*. Klien yang membuang <style>
+// tetap mendapat surel desktop terang yang utuh.
+//
+// Pola sampul adalah GAMBAR PNG ber-hosting (bukan SVG — Gmail & Outlook tidak
+// merendernya), dipasang tiga lapis: atribut background= dan bgcolor= pada
+// <td> (klien lama), lalu background-color + background-image di CSS inline.
+// Klien yang memblokir gambar tetap menampilkan warna pekat polos; seluruh
+// teks sampul putih di atas warna itu, jadi tetap terbaca.
 //
 // Bahasa: satu surel = satu bahasa (Surat.Bahasa, "id" bawaan atau "en").
 // Kerangka (tautan cadangan, kaki, judul langkah) diterjemahkan di sini;
@@ -29,14 +46,16 @@
 //
 //	m := surat.GoNgaji("https://learning.gongaji.id")
 //	s := surat.Surat{
-//		Judul:   "Termin 2 jatuh tempo",
-//		Sapaan:  surat.SapaanSalam("Budi"),
-//		Status:  "Menunggu pembayaran",
-//		Nada:    surat.NadaTunggu,
-//		Teks:    "Termin 2 untuk kelas Pemula 1 jatuh tempo pekan ini.",
-//		Rincian: []surat.Baris{{Label: "Jatuh tempo", Nilai: "Jumat, 28 Agu 2026"}},
-//		CTALabel: "Lihat Tagihan",
-//		CTAURL:   "https://learning.gongaji.id/tagihan",
+//		Judul:      "Termin 2 jatuh tempo",
+//		Sapaan:     surat.SapaanSalam("Budi"),
+//		Status:     "Menunggu pembayaran",
+//		Nada:       surat.NadaTunggu,
+//		Sorotan:    "Rp450.000",
+//		SorotanKet: "Jatuh tempo Jumat, 28 Agustus 2026",
+//		Teks:       "Termin 2 untuk kelas Pemula 1 jatuh tempo pekan ini.",
+//		Rincian:    []surat.Baris{{Label: "Kelas", Nilai: "Pemula 1"}},
+//		CTALabel:   "Bayar Tagihan",
+//		CTAURL:     "https://learning.gongaji.id/tagihan",
 //	}
 //	msg := mailer.Message{To: []string{to}, Subject: s.Judul,
 //		HTMLBody: s.HTML(m), TextBody: s.TeksPolos()}
@@ -47,6 +66,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Bahasa yang didukung kerangka surel. Nilai lain jatuh ke ID.
@@ -65,12 +85,12 @@ func NormalisasiBahasa(v string) string {
 	return ID
 }
 
-// Nada menentukan warna chip status. Warna bukan satu-satunya pembawa makna —
-// teks Status selalu tercetak.
+// Nada menentukan warna eyebrow status di sampul. Warna bukan satu-satunya
+// pembawa makna — teks Status selalu tercetak.
 type Nada string
 
 const (
-	NadaInfo   Nada = "info"   // indigo: informasi netral (bawaan)
+	NadaInfo   Nada = "info"   // aksen merek (emas Go Ngaji): informasi netral (bawaan)
 	NadaTunggu Nada = "tunggu" // kuning: sedang diproses/menunggu
 	NadaSukses Nada = "sukses" // hijau: diterima/berhasil
 	NadaGagal  Nada = "gagal"  // merah: ditolak/dibatalkan
@@ -85,34 +105,49 @@ type Baris struct {
 // Merek adalah identitas visual pengirim: nama, logo, warna, dan tautan kaki.
 // Nol value TIDAK siap pakai — bangun lewat GoNgaji() atau isi lengkap sendiri.
 type Merek struct {
-	Nama    string // wordmark di pita kepala, mis. "Go Ngaji"
-	Tagline string // teks kecil di samping wordmark, mis. "Belajar Ngaji"
+	Nama string // wordmark di sampul + kaki, mis. "Go Ngaji"
 
-	// LogoURL (opsional) = URL absolut PNG yang di-host publik, tampil 32x32 di
+	// Tagline (mis. "Belajar Ngaji") TIDAK lagi dirender sejak kerangka Sampul
+	// (v0.0.71: sampul hanya logo + wordmark); bidangnya dipertahankan supaya
+	// pemanggil lama tetap terkompilasi.
+	Tagline string
+
+	// LogoURL (opsional) = URL absolut PNG yang di-host publik, tampil 26x26 di
 	// kiri wordmark. PNG, bukan SVG: Gmail & Outlook tidak merender SVG. Varian
-	// putih karena latarnya pita WarnaPekat. Kosong = wordmark teks saja.
+	// putih karena latarnya sampul WarnaPekat. Kosong = wordmark teks saja.
 	LogoURL string
 
-	WarnaPrimer string // tombol CTA + tautan, mis. "#5145b9"
-	WarnaPekat  string // pita kepala + teks kode, mis. "#3f3596"
-	WarnaAksen  string // garis tipis di bawah kepala, mis. "#ffc748"
+	WarnaPrimer string // tautan + angka langkah di badan, mis. "#5145b9"
+	WarnaPekat  string // latar sampul, mis. "#3f3596"
+	WarnaAksen  string // tombol CTA + garis pendek + eyebrow NadaInfo, mis. "#ffc748"
+
+	// PolaURL (opsional) = URL absolut PNG pola sampul yang diulang (tile).
+	// Disajikan sebagai petak 20x20 CSS px (background-size), jadi sediakan PNG
+	// 40x40 (2x) supaya tajam di layar retina. Kosong = sampul polos. URL yang
+	// memuat spasi, kutip, kurung, atau garis miring terbalik diabaikan (tak
+	// aman di dalam url() CSS inline) — sampul jatuh ke warna polos.
+	PolaURL string
 
 	// BasisURL menautkan wordmark di kaki surel; TautanBantuan (opsional)
-	// menambah baris "Butuh bantuan?" dan TautanBantuanEN menggantikannya untuk
-	// surel berbahasa Inggris (kosong = pakai TautanBantuan).
+	// menambah tautan "Butuh bantuan? Tanya Jawab" dan TautanBantuanEN
+	// menggantikannya untuk surel berbahasa Inggris (kosong = pakai
+	// TautanBantuan).
 	BasisURL        string
 	TautanBantuan   string
 	TautanBantuanEN string
 
-	// TautanPengaturan (opsional) menambah tautan "Atur notifikasi" di kaki.
-	// Hanya isi bila halaman pengaturan notifikasi benar-benar ada.
+	// TautanPengaturan (opsional) menambah tautan "Atur notifikasi" di kaki,
+	// sesudah kalimat alasan. Hanya isi bila halaman pengaturan notifikasi
+	// benar-benar ada DAN relevan untuk penerimanya.
 	TautanPengaturan string
 }
 
 // GoNgaji memulangkan merek bawaan Go Ngaji (indigo + emas, palet web santri).
 // basisURL = asal web publik produk; tautan bantuannya <basisURL>/faq (dan
-// <basisURL>/en/faq untuk surel Inggris), logonya logogram putih yang
-// disajikan web santri yang sama di <basisURL>/logogram-gongaji-white.png.
+// <basisURL>/en/faq untuk surel Inggris), logonya logogram putih
+// <basisURL>/logogram-gongaji-white.png, dan pola sampulnya "Titik Harakat"
+// <basisURL>/surel/pola-titik-harakat.png — keduanya disajikan web santri.
+// TautanPengaturan sengaja tidak diisi: relevansinya bergantung penerima.
 func GoNgaji(basisURL string) Merek {
 	basisURL = strings.TrimRight(strings.TrimSpace(basisURL), "/")
 	m := Merek{
@@ -125,6 +160,7 @@ func GoNgaji(basisURL string) Merek {
 	}
 	if basisURL != "" {
 		m.LogoURL = basisURL + "/logogram-gongaji-white.png"
+		m.PolaURL = basisURL + "/surel/pola-titik-harakat.png"
 		m.TautanBantuan = basisURL + "/faq"
 		m.TautanBantuanEN = basisURL + "/en/faq"
 	}
@@ -149,19 +185,34 @@ type Surat struct {
 	// Bahasa kerangka surel: ID (bawaan) atau EN. Lihat NormalisasiBahasa.
 	Bahasa string
 
-	// Judul tampil sebagai kepala kartu (subjek surel diatur pemanggil,
-	// biasanya sama).
+	// Judul tampil besar di sampul (subjek surel diatur pemanggil, biasanya
+	// sama).
 	Judul string
 	// Preheader = cuplikan di daftar kotak masuk (di samping subjek). Kosong =
-	// diturunkan dari paragraf pertama. Dipotong 140 HURUF (rune), bukan byte.
+	// diturunkan dari paragraf pertama (lalu Sorotan, lalu Status). Dipotong
+	// 140 HURUF (rune), bukan byte.
 	Preheader string
 
-	// Status tampil sebagai chip kecil di atas judul (mis. "Sedang ditinjau");
-	// Nada memilih warnanya (kosong = NadaInfo).
+	// Status tampil sebagai eyebrow huruf kapital di atas judul (mis. "Sedang
+	// ditinjau"); Nada memilih warnanya (kosong = NadaInfo).
 	Status string
 	Nada   Nada
 
-	// Sapaan = baris pembuka bernama, mis. SapaanSalam("Ahmad").
+	// Sorotan = fakta utama yang tampil besar di sampul, di bawah judul (mis.
+	// "Senin, 7 Desember 2026" atau "Rp450.000"). Teks pendek (≤ 16 huruf:
+	// nominal, predikat) tampil 34px; yang lebih panjang (tanggal) 23px.
+	// SorotanKet = baris keterangan kecil di bawahnya (mis. "09.48 WIB ·
+	// Google Meet"). Keduanya opsional; SorotanKet tanpa Sorotan tetap tampil.
+	Sorotan    string
+	SorotanKet string
+
+	// Kode tampil sebagai sorotan MONOSPACE di sampul (OTP, voucher, kode
+	// unduh); KodeKeterangan = baris kecil di bawahnya (mis. "Berlaku 10
+	// menit"). Bila Sorotan juga terisi, Sorotan tampil lebih dulu lalu kode.
+	Kode           string
+	KodeKeterangan string
+
+	// Sapaan = baris pembuka bernama di badan, mis. SapaanSalam("Ahmad").
 	Sapaan string
 
 	// Teks = isi polos; baris kosong memisahkan paragraf.
@@ -171,34 +222,29 @@ type Surat struct {
 	// Teks kosong, versi polos diturunkan dari ParagrafHTML dengan tag dilucuti.
 	ParagrafHTML []string
 
-	// Kode ditampilkan besar di kotak tersendiri (OTP, voucher, kode unduh);
-	// KodeKeterangan = baris kecil di bawahnya (mis. "Bebas biaya penuh").
-	Kode           string
-	KodeKeterangan string
-
 	// Rincian = tabel 2 kolom label/nilai (program, tanggal, nominal, ...).
 	Rincian []Baris
 
 	// Langkah = daftar bernomor di bawah judul "Yang terjadi selanjutnya".
 	Langkah []string
 
-	// CTALabel+CTAURL menjadi tombol; kosong = tanpa tombol. Tautan mentahnya
-	// ikut dicetak di bawah tombol — sebagian klien surel menggagalkan tombol
-	// bergaya tapi selalu merender tautan teks.
+	// CTALabel+CTAURL menjadi tombol di sampul; kosong = tanpa tombol. Tautan
+	// mentahnya ikut dicetak di badan — sebagian klien surel menggagalkan
+	// tombol bergaya tapi selalu merender tautan teks.
 	CTALabel string
 	CTAURL   string
 
-	// Bantuan = kotak sekunder di bawah tombol (mis. "Terkendala biaya?"),
-	// opsional dengan tautan BantuanLabel → BantuanURL.
+	// Bantuan = kotak sekunder di badan (mis. "Terkendala biaya?"), opsional
+	// dengan tautan BantuanLabel → BantuanURL.
 	Bantuan      string
 	BantuanLabel string
 	BantuanURL   string
 
-	// Catatan tampil kecil & redup di bawah isi (masa berlaku kode, "abaikan
-	// bila bukan kamu", dsb).
+	// Catatan tampil kecil & redup bergaris atas di akhir badan (masa berlaku
+	// kode, "abaikan bila bukan kamu", dsb).
 	Catatan string
 
-	// Alasan = baris kaki "Kamu menerima surel ini karena ..." (kalimat utuh,
+	// Alasan = kalimat kaki "Kamu menerima surel ini karena ..." (kalimat utuh,
 	// pemanggil yang merangkai sesuai bahasanya).
 	Alasan string
 }
@@ -206,58 +252,75 @@ type Surat struct {
 // Warna netral struktur (kanvas, kartu, teks) bukan bagian identitas merek —
 // konstanta, bukan bidang Merek, supaya dua produk beda warna tetap terasa
 // satu keluarga. Semua hex 6 digit (Outlook desktop tak mengenal 8 digit).
-// Kontras (WCAG): redup #5f6878 = 5,1:1 di kanvas & 5,6:1 di kartu putih.
+// Kontras (WCAG): redup #5f6878 = 5,1:1 di kanvas & 5,6:1 di kartu putih;
+// keterangan sampul #d6d3f0 = 6,7:1 di atas #3f3596.
 const (
-	warnaLatar   = "#f1f3f9"
-	warnaKartu   = "#ffffff"
-	warnaGaris   = "#e3e7f0"
-	warnaLunak   = "#f6f7fb"
-	warnaTinta   = "#1f2a37"
-	warnaIsi     = "#4a5568"
-	warnaRedup   = "#5f6878"
-	warnaKodeBg  = "#ecebfb"
-	warnaTagline = "#d6d3f0" // di atas pita #3f3596 = 6,7:1
-	fontTumpukan = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
-	fontKode     = "'Courier New',Courier,monospace"
+	warnaLatar     = "#f1f3f9"
+	warnaKartu     = "#ffffff"
+	warnaGaris     = "#e3e7f0"
+	warnaLunak     = "#f6f7fb"
+	warnaTinta     = "#1f2a37"
+	warnaIsi       = "#4a5568"
+	warnaRedup     = "#5f6878"
+	warnaLembut    = "#ecebfb" // latar angka langkah
+	warnaKetSampul = "#d6d3f0" // keterangan sorotan di atas sampul
+	warnaTeksCTA   = "#2b2350" // teks tombol di atas aksen emas (10,9:1)
+	fontTumpukan   = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+	fontKode       = "'SF Mono',Menlo,Consolas,'Courier New',monospace"
+	ukuranPola     = "20px 20px" // petak pola tampil; PNG-nya 2x (40x40)
 )
 
-// chip: pasangan latar/tinta per nada (terang). Padanan gelapnya di gayaGelap.
-var chip = map[Nada][2]string{
-	NadaInfo:   {"#ecebfb", "#3f3596"},
-	NadaTunggu: {"#fdf3e1", "#7a5b18"},
-	NadaSukses: {"#e7f6ec", "#166534"},
-	NadaGagal:  {"#fdecec", "#9b1c1c"},
+// warnaEyebrow: warna teks status di ATAS sampul pekat per nada. NadaInfo
+// memakai WarnaAksen merek (lihat warnaStatus). Semuanya ≥ 5:1 di #3f3596.
+var warnaEyebrow = map[Nada]string{
+	NadaTunggu: "#fcd34d",
+	NadaSukses: "#6ee7b7",
+	NadaGagal:  "#fca5a5",
 }
 
-// gayaGelap: satu-satunya <style>. Klien yang mengabaikannya tetap mendapat
-// palet terang inline yang utuh; [data-ogsc]/[data-ogsb] = Outlook.com gelap.
-const gayaGelap = `<style>` +
+func warnaStatus(n Nada, m Merek) string {
+	if w, ok := warnaEyebrow[n]; ok {
+		return w
+	}
+	return m.WarnaAksen
+}
+
+// gayaKepala: satu-satunya <style>. Klien yang mengabaikannya tetap mendapat
+// surel desktop terang inline yang utuh.
+const gayaKepala = `<style>` +
 	`:root{color-scheme:light dark;supported-color-schemes:light dark;}` +
+	`body{margin:0;}` +
+	`@media (max-width:480px){` + aturanPonsel + `}` +
 	`@media (prefers-color-scheme:dark){` + aturanGelap + `}` +
 	`</style>`
 
+// aturanPonsel: sisi 22px, judul 24px, tombol penuh selebar kartu.
+const aturanPonsel = `.px{padding-left:22px!important;padding-right:22px!important;}` +
+	`.h1{font-size:24px!important;}` +
+	`.cta{width:100%!important;}` +
+	`.cta a{display:block!important;text-align:center!important;}` +
+	`.sb-kode{letter-spacing:.14em!important;}`
+
+// aturanGelap: palet gelap. Sampul tetap warna pekat, hanya lebih dalam —
+// sengaja background-COLOR (bukan shorthand background) supaya gambar pola
+// tidak ikut terhapus.
 const aturanGelap = `.sb-latar{background:#0f1420!important;}` +
+	`.sb-sampul{background-color:#2b2568!important;}` +
 	`.sb-kartu{background:#171d2b!important;border-color:#2a3447!important;}` +
 	`.sb-lunak{background:#1c2333!important;}` +
-	`.sb-kodebg{background:#262347!important;}` +
 	`.sb-garis{border-color:#2a3447!important;}` +
 	`.sb-tinta{color:#e6ebf2!important;}` +
 	`.sb-isi{color:#c3cad6!important;}` +
 	`.sb-redup{color:#97a1b0!important;}` +
 	`.sb-tautan{color:#a5a0f5!important;}` +
-	`.sb-kodeteks{color:#e6ebf2!important;}` +
-	`.sb-nomor{background:#262347!important;color:#c9c5ea!important;}` +
-	`.sb-chip-info{background:#262347!important;color:#c9c5ea!important;}` +
-	`.sb-chip-tunggu{background:#2c2414!important;color:#fbbf24!important;}` +
-	`.sb-chip-sukses{background:#15291f!important;color:#34d399!important;}` +
-	`.sb-chip-gagal{background:#3a1a1e!important;color:#fca5a5!important;}`
+	`.sb-nomor{background:#262347!important;color:#c9c5ea!important;}`
 
 // kamus: string kerangka per bahasa.
 type kamus struct {
-	tombolGagal string // "Tombol tidak berfungsi? Buka tautan ini:"
+	tombolGagal string // "Tombol tidak berfungsi? Buka"
 	otomatisA   string // "Surel otomatis dari "
-	otomatisB   string // " — mohon tidak membalas."
-	bantuanA    string // "Butuh bantuan? Kunjungi "
+	otomatisB   string // ", mohon tidak dibalas."
+	bantuanA    string // " Butuh bantuan? "
 	tanyaJawab  string
 	langkah     string
 	kode        string
@@ -267,10 +330,10 @@ type kamus struct {
 
 var kamusBahasa = map[string]kamus{
 	ID: {
-		tombolGagal: "Tombol tidak berfungsi? Buka tautan ini:",
+		tombolGagal: "Tombol tidak berfungsi? Buka",
 		otomatisA:   "Surel otomatis dari ",
-		otomatisB:   " — mohon tidak membalas.",
-		bantuanA:    "Butuh bantuan? Kunjungi ",
+		otomatisB:   ", mohon tidak dibalas.",
+		bantuanA:    " Butuh bantuan? ",
 		tanyaJawab:  "Tanya Jawab",
 		langkah:     "Yang terjadi selanjutnya",
 		kode:        "Kode",
@@ -278,10 +341,10 @@ var kamusBahasa = map[string]kamus{
 		logoAlt:     "Logo ",
 	},
 	EN: {
-		tombolGagal: "Button not working? Open this link:",
+		tombolGagal: "Button not working? Open",
 		otomatisA:   "Automated email from ",
-		otomatisB:   " — please do not reply.",
-		bantuanA:    "Need help? Visit our ",
+		otomatisB:   ", please do not reply.",
+		bantuanA:    " Need help? Visit our ",
 		tanyaJawab:  "FAQ",
 		langkah:     "What happens next",
 		kode:        "Code",
@@ -301,6 +364,16 @@ func (m Merek) tautanBantuan(bahasa string) string {
 	return m.TautanBantuan
 }
 
+// polaAman: PolaURL yang boleh masuk ke url() CSS inline tanpa kutip. Karakter
+// yang bisa menutup url()/atribut atau memecah deklarasi ditolak.
+func (m Merek) polaAman() string {
+	u := strings.TrimSpace(m.PolaURL)
+	if u == "" || strings.ContainsAny(u, " \t\r\n'\"()\\;<>") {
+		return ""
+	}
+	return u
+}
+
 // batasPreheader dalam HURUF. Dulu dipotong per byte (pre[:140]) sehingga
 // huruf multibyte (’ — é) bisa terbelah jadi karakter rusak.
 const batasPreheader = 140
@@ -314,14 +387,18 @@ func potongRune(s string, n int) string {
 	return strings.TrimSpace(string(r[:n-1])) + "…"
 }
 
-// preheader: Preheader eksplisit, atau paragraf pertama isi — spasi dirapikan,
-// dipotong per rune.
+// preheader: Preheader eksplisit, atau paragraf pertama isi, lalu Sorotan,
+// lalu Status — spasi dirapikan, dipotong per rune. Kode TIDAK pernah dipakai
+// (cuplikan kotak masuk terbaca siapa pun di dekat ponsel).
 func (s Surat) preheader() string {
 	pre := s.Preheader
 	if pre == "" {
 		pre = s.Teks
 		if len(s.ParagrafHTML) > 0 {
 			pre = lucutiTag(s.ParagrafHTML[0])
+		}
+		if strings.TrimSpace(pre) == "" {
+			pre = strings.TrimSpace(s.Sorotan + " " + s.SorotanKet)
 		}
 		if pre == "" {
 			pre = s.Status
@@ -330,12 +407,36 @@ func (s Surat) preheader() string {
 	return potongRune(strings.Join(strings.Fields(pre), " "), batasPreheader)
 }
 
+// sorotanPendek: batas huruf sorotan yang tampil 34px (nominal, predikat);
+// selebihnya (tanggal, nama) 23px supaya tetap muat satu-dua baris di ponsel.
+const sorotanPendek = 16
+
+// tanpaSkema: "https://x.id/a" → "x.id/a" untuk teks tautan cadangan (href
+// tetap utuh).
+func tanpaSkema(u string) string {
+	for _, p := range []string{"https://", "http://"} {
+		if strings.HasPrefix(strings.ToLower(u), p) {
+			return u[len(p):]
+		}
+	}
+	return u
+}
+
+// adaBadan: apakah ada isi untuk badan putih. Tanpa badan, sampul menjadi
+// kartu utuh (radius di keempat sudut).
+func (s Surat) adaBadan() bool {
+	return s.Sapaan != "" || len(s.paragrafSemua()) > 0 || len(s.rincianTerisi()) > 0 ||
+		len(s.langkahTerisi()) > 0 || s.adaCTA() || s.Bantuan != "" || s.Catatan != ""
+}
+
+func (s Surat) adaCTA() bool { return s.CTALabel != "" && s.CTAURL != "" }
+
 // HTML merender surat menjadi dokumen surel utuh dengan identitas m.
 func (s Surat) HTML(m Merek) string {
 	k := s.kamus()
 	bhs := s.bahasa()
 	var b strings.Builder
-	b.Grow(8192)
+	b.Grow(10240)
 
 	tulis := func(xs ...string) {
 		for _, x := range xs {
@@ -349,145 +450,186 @@ func (s Surat) HTML(m Merek) string {
 		`<meta name="viewport" content="width=device-width,initial-scale=1">`,
 		`<meta http-equiv="x-ua-compatible" content="ie=edge">`,
 		`<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">`,
-		`<title>`, esc(s.Judul), `</title>`, gayaGelap, `</head>`,
+		`<title>`, esc(s.Judul), `</title>`, gayaKepala, `</head>`,
 		`<body class="sb-latar" style="margin:0;padding:0;background:`, warnaLatar, `;-webkit-text-size-adjust:100%;">`)
 
 	// Preheader: cuplikan di daftar masuk, di samping subjek. Tanpa ini yang
-	// tampil adalah teks pertama dokumen — nama merek di pita kepala. Pengisi
+	// tampil adalah teks pertama dokumen — nama merek di sampul. Pengisi
 	// &zwnj;&nbsp; mencegah klien menyambung cuplikan dengan teks isi.
 	tulis(`<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:`, warnaLatar, `;">`,
 		esc(s.preheader()), strings.Repeat("&#847;&zwnj;&nbsp;", 24), `</div>`)
 
 	tulis(`<table role="presentation" class="sb-latar" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:`, warnaLatar, `;">`,
-		`<tr><td align="center" style="padding:32px 16px;">`,
-		`<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;">`)
+		`<tr><td align="center" style="padding:28px 12px;">`,
+		`<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;">`)
 
-	// Pita kepala: logo + wordmark di warna pekat (tetap gelap di kedua mode).
-	tulis(`<tr><td style="background:`, m.WarnaPekat, `;border-radius:16px 16px 0 0;padding:20px 28px;">`,
-		`<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`)
+	// ── SAMPUL ───────────────────────────────────────────────────────────────
+	badan := s.adaBadan()
+	radius := `20px 20px 0 0`
+	if !badan {
+		radius = `20px`
+	}
+	pola := m.polaAman()
+	tulis(`<tr><td class="px sb-sampul" bgcolor="`, esc(m.WarnaPekat), `"`)
+	if pola != "" {
+		tulis(` background="`, esc(pola), `"`)
+	}
+	tulis(` style="background-color:`, m.WarnaPekat, `;`)
+	if pola != "" {
+		tulis(`background-image:url(`, esc(pola), `);background-repeat:repeat;background-size:`, ukuranPola, `;`)
+	}
+	tulis(`border-radius:`, radius, `;padding:26px 36px 34px;">`)
+
+	// Logo + wordmark.
+	tulis(`<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`)
 	if m.LogoURL != "" {
 		tulis(`<td style="padding-right:10px;vertical-align:middle;">`,
-			`<img src="`, esc(m.LogoURL), `" width="32" height="32" alt="`, esc(k.logoAlt+m.Nama), `" `,
-			`style="display:block;width:32px;height:32px;border:0;outline:none;text-decoration:none;color:#ffffff;`, font("600", "10px"), `"></td>`)
+			`<img src="`, esc(m.LogoURL), `" width="26" height="26" alt="`, esc(k.logoAlt+m.Nama), `" `,
+			`style="display:block;width:26px;height:26px;border:0;outline:none;text-decoration:none;color:#ffffff;`, font("600", "9px"), `"></td>`)
 	}
-	tulis(`<td style="vertical-align:middle;">`,
-		`<span style="`, font("800", "19px"), `color:#ffffff;letter-spacing:.02em;">`, esc(m.Nama), `</span>`)
-	if m.Tagline != "" {
-		tulis(`<span style="`, font("600", "10.5px"), `color:`, warnaTagline, `;letter-spacing:.14em;text-transform:uppercase;">&nbsp;&nbsp;·&nbsp;&nbsp;`,
-			esc(m.Tagline), `</span>`)
-	}
-	tulis(`</td></tr></table></td></tr>`,
-		`<tr><td style="background:`, m.WarnaAksen, `;height:4px;font-size:0;line-height:0;">&nbsp;</td></tr>`)
+	tulis(`<td style="vertical-align:middle;`, font("800", "16px/1.2"), `color:#ffffff;">`, esc(m.Nama), `</td></tr></table>`)
 
-	// Kartu isi.
-	tulis(`<tr><td class="sb-kartu" style="background:`, warnaKartu, `;border:1px solid `, warnaGaris, `;border-top:0;border-radius:0 0 16px 16px;padding:28px;">`)
-
+	// Eyebrow status → judul → garis aksen.
+	jarakJudul := `30px`
 	if s.Status != "" {
-		nada := s.Nada
-		if _, ok := chip[nada]; !ok {
-			nada = NadaInfo
+		tulis(`<div style="margin:30px 0 10px;`, font("800", "12px/1.4"), `letter-spacing:.16em;text-transform:uppercase;color:`,
+			warnaStatus(s.Nada, m), `;">`, esc(s.Status), `</div>`)
+		jarakJudul = `0`
+	}
+	tulis(`<h1 class="h1" style="margin:`, jarakJudul, ` 0 16px;`, font("800", "28px/1.25"), `color:#ffffff;">`, esc(s.Judul), `</h1>`)
+
+	adaSorot := s.Sorotan != "" || s.SorotanKet != "" || s.Kode != ""
+	jarakGaris := `0`
+	if adaSorot || s.adaCTA() {
+		jarakGaris = `16px`
+	}
+	tulis(`<div style="height:2px;width:48px;background:`, m.WarnaAksen, `;margin:0 0 `, jarakGaris, `;font-size:0;line-height:0;">&nbsp;</div>`)
+
+	// Sorotan: fakta utama besar + keterangan.
+	if s.Sorotan != "" {
+		ukuran := `23px/1.3`
+		if utf8.RuneCountInString(s.Sorotan) <= sorotanPendek {
+			ukuran = `34px/1.2`
 		}
-		w := chip[nada]
-		tulis(`<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 10px;"><tr>`,
-			`<td class="sb-chip-`, string(nada), `" style="background:`, w[0], `;color:`, w[1], `;border-radius:999px;padding:4px 10px;`,
-			font("700", "11px"), `letter-spacing:.08em;text-transform:uppercase;">`, esc(s.Status), `</td></tr></table>`)
+		tulis(`<div style="`, font("800", ukuran), `color:#ffffff;">`, esc(s.Sorotan), `</div>`)
 	}
-
-	tulis(`<h1 class="sb-tinta" style="margin:0 0 12px;`, font("700", "21px/1.35"), `color:`, warnaTinta, `;">`, esc(s.Judul), `</h1>`)
-
-	paragraf := func(isiHTML string) {
-		tulis(`<p class="sb-isi" style="margin:0 0 12px;`, font("400", "15px/1.65"), `color:`, warnaIsi, `;">`, isiHTML, `</p>`)
+	if s.SorotanKet != "" {
+		tulis(`<div style="margin:4px 0 0;`, font("600", "15px/1.5"), `color:`, warnaKetSampul, `;">`, esc(s.SorotanKet), `</div>`)
 	}
-	if s.Sapaan != "" {
-		paragraf(esc(s.Sapaan))
-	}
-	for _, p := range s.paragrafSemua() {
-		paragraf(p)
-	}
-
 	if s.Kode != "" {
-		tulis(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 14px;"><tr>`,
-			`<td class="sb-kodebg" align="center" style="background:`, warnaKodeBg, `;border-radius:12px;padding:16px;">`,
-			`<span class="sb-kodeteks" style="font:700 24px `, fontKode, `;color:`, m.WarnaPekat, `;letter-spacing:.25em;word-break:break-all;">`, esc(s.Kode), `</span>`)
+		atas := `0`
+		if s.Sorotan != "" || s.SorotanKet != "" {
+			atas = `16px`
+		}
+		ukuran := `38px`
+		if utf8.RuneCountInString(s.Kode) > 8 {
+			ukuran = `26px`
+		}
+		tulis(`<div class="sb-kode" style="margin:`, atas, ` 0 0;font:700 `, ukuran, `/1.2 `, fontKode, `;letter-spacing:.24em;color:#ffffff;word-break:break-all;">`,
+			esc(s.Kode), `</div>`)
 		if s.KodeKeterangan != "" {
-			tulis(`<br><span class="sb-redup" style="`, font("400", "12px/1.8"), `color:`, warnaRedup, `;">`, esc(s.KodeKeterangan), `</span>`)
+			tulis(`<div style="margin:4px 0 0;`, font("600", "15px/1.5"), `color:`, warnaKetSampul, `;">`, esc(s.KodeKeterangan), `</div>`)
 		}
-		tulis(`</td></tr></table>`)
 	}
 
-	if baris := s.rincianTerisi(); len(baris) > 0 {
-		tulis(`<table role="presentation" class="sb-lunak" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 16px;background:`, warnaLunak, `;border-radius:12px;border-collapse:separate;">`)
-		for i, r := range baris {
-			garis := `border-bottom:1px solid ` + warnaGaris + `;`
-			if i == len(baris)-1 {
-				garis = ""
-			}
-			tulis(`<tr>`,
-				`<td class="sb-redup sb-garis" width="42%" style="padding:9px 12px 9px 14px;vertical-align:top;`, garis, font("400", "14px/1.5"), `color:`, warnaRedup, `;">`, esc(r.Label), `</td>`,
-				`<td class="sb-tinta sb-garis" style="padding:9px 14px 9px 0;vertical-align:top;`, garis, font("600", "14px/1.5"), `color:`, warnaTinta, `;">`, esc(r.Nilai), `</td>`,
-				`</tr>`)
+	// Tombol CTA beraksen di dalam sampul (antipeluru: <td> berwarna + <a>).
+	if s.adaCTA() {
+		atas := `0`
+		if adaSorot {
+			atas = `22px`
 		}
-		tulis(`</table>`)
+		tulis(`<table role="presentation" class="cta" cellpadding="0" cellspacing="0" border="0" style="margin:`, atas, ` 0 0;"><tr>`,
+			`<td align="center" bgcolor="`, esc(m.WarnaAksen), `" style="background:`, m.WarnaAksen, `;border-radius:999px;">`,
+			`<a href="`, esc(s.CTAURL), `" target="_blank" style="display:inline-block;padding:14px 28px;`, font("700", "15px/1.2"),
+			`color:`, warnaTeksCTA, `;text-decoration:none;border-radius:999px;">`, esc(s.CTALabel), `</a></td></tr></table>`)
 	}
-
-	if langkah := s.langkahTerisi(); len(langkah) > 0 {
-		tulis(`<p class="sb-tinta" style="margin:0 0 6px;`, font("700", "15px/1.5"), `color:`, warnaTinta, `;">`, esc(k.langkah), `</p>`,
-			`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;">`)
-		for i, l := range langkah {
-			tulis(`<tr><td width="32" style="padding:5px 10px 5px 0;vertical-align:top;">`,
-				`<div class="sb-nomor" style="width:22px;height:22px;border-radius:11px;background:`, warnaKodeBg, `;color:`, m.WarnaPrimer, `;text-align:center;`, font("700", "12px/22px"), `">`,
-				strconv.Itoa(i+1), `</div></td>`,
-				`<td class="sb-isi" style="padding:5px 0;vertical-align:top;`, font("400", "14px/1.55"), `color:`, warnaIsi, `;">`, esc(l), `</td></tr>`)
-		}
-		tulis(`</table>`)
-	}
-
-	if s.CTALabel != "" && s.CTAURL != "" {
-		u := esc(s.CTAURL)
-		tulis(`<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 6px;"><tr>`,
-			`<td align="center" bgcolor="`, m.WarnaPrimer, `" style="background:`, m.WarnaPrimer, `;border-radius:12px;">`,
-			`<a href="`, u, `" target="_blank" style="display:inline-block;padding:13px 28px;`, font("600", "15px/1.2"), `color:#ffffff;text-decoration:none;border-radius:12px;">`,
-			esc(s.CTALabel), `</a></td></tr></table>`,
-			// Tautan mentah untuk klien yang mematikan gaya tombol.
-			`<p class="sb-redup" style="margin:6px 0 0;`, font("400", "12px/1.6"), `color:`, warnaRedup, `;word-break:break-all;">`,
-			esc(k.tombolGagal), ` <a class="sb-tautan" href="`, u, `" style="color:`, m.WarnaPrimer, `;">`, u, `</a></p>`)
-	}
-
-	if s.Bantuan != "" {
-		tulis(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0;"><tr>`,
-			`<td class="sb-lunak sb-isi" style="background:`, warnaLunak, `;border-radius:12px;padding:12px 14px;`, font("400", "13px/1.6"), `color:`, warnaIsi, `;">`,
-			esc(s.Bantuan))
-		if s.BantuanLabel != "" && s.BantuanURL != "" {
-			tulis(` <a class="sb-tautan" href="`, esc(s.BantuanURL), `" style="color:`, m.WarnaPrimer, `;font-weight:600;">`, esc(s.BantuanLabel), `</a>`)
-		}
-		tulis(`</td></tr></table>`)
-	}
-
-	if s.Catatan != "" {
-		tulis(`<p class="sb-redup sb-garis" style="margin:18px 0 0;padding-top:14px;border-top:1px solid `, warnaGaris, `;`, font("400", "13px/1.6"), `color:`, warnaRedup, `;">`,
-			esc(s.Catatan), `</p>`)
-	}
-
 	tulis(`</td></tr>`)
 
-	// Kaki: identitas, pengingat surel otomatis, alasan menerima, hak cipta.
+	// ── BADAN ────────────────────────────────────────────────────────────────
+	if badan {
+		tulis(`<tr><td class="px sb-kartu" style="background:`, warnaKartu, `;border:1px solid `, warnaGaris,
+			`;border-top:0;border-radius:0 0 20px 20px;padding:26px 36px 30px;">`)
+		// pertama: blok pertama badan tak diberi jarak atas (padding sudah cukup).
+		pertama := true
+		jarak := func(px string) string {
+			if pertama {
+				pertama = false
+				return `0`
+			}
+			return px
+		}
+		paragraf := func(isiHTML, atas string) {
+			tulis(`<p class="sb-isi" style="margin:`, jarak(atas), ` 0 0;`, font("400", "15px/1.65"), `color:`, warnaIsi, `;">`, isiHTML, `</p>`)
+		}
+		if s.Sapaan != "" {
+			paragraf(esc(s.Sapaan), `0`)
+		}
+		for i, p := range s.paragrafSemua() {
+			atas := `12px`
+			if i == 0 && s.Sapaan != "" {
+				atas = `10px`
+			}
+			paragraf(p, atas)
+		}
+
+		if baris := s.rincianTerisi(); len(baris) > 0 {
+			tulis(`<table role="presentation" class="sb-lunak" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:`, jarak(`18px`),
+				` 0 0;background:`, warnaLunak, `;border-radius:12px;border-collapse:separate;">`)
+			for i, r := range baris {
+				garis := `border-bottom:1px solid ` + warnaGaris + `;`
+				if i == len(baris)-1 {
+					garis = ""
+				}
+				tulis(`<tr>`,
+					`<td class="sb-redup sb-garis" width="34%" style="padding:11px 12px 11px 16px;vertical-align:top;`, garis, font("400", "14px/1.5"), `color:`, warnaRedup, `;">`, esc(r.Label), `</td>`,
+					`<td class="sb-tinta sb-garis" style="padding:11px 16px 11px 0;vertical-align:top;`, garis, font("600", "14px/1.5"), `color:`, warnaTinta, `;">`, esc(r.Nilai), `</td>`,
+					`</tr>`)
+			}
+			tulis(`</table>`)
+		}
+
+		if langkah := s.langkahTerisi(); len(langkah) > 0 {
+			tulis(`<p class="sb-tinta" style="margin:`, jarak(`22px`), ` 0 8px;`, font("700", "14px/1.5"), `color:`, warnaTinta, `;">`, esc(k.langkah), `</p>`,
+				`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">`)
+			for i, l := range langkah {
+				tulis(`<tr><td width="32" style="padding:4px 10px 4px 0;vertical-align:top;">`,
+					`<div class="sb-nomor" style="width:22px;height:22px;border-radius:11px;background:`, warnaLembut, `;color:`, m.WarnaPekat, `;text-align:center;`, font("700", "12px/22px"), `">`,
+					strconv.Itoa(i+1), `</div></td>`,
+					`<td class="sb-isi" style="padding:4px 0;vertical-align:top;`, font("400", "14px/1.55"), `color:`, warnaIsi, `;">`, esc(l), `</td></tr>`)
+			}
+			tulis(`</table>`)
+		}
+
+		// Tautan mentah cadangan untuk klien yang menggagalkan tombol bergaya.
+		if s.adaCTA() {
+			u := esc(s.CTAURL)
+			tulis(`<p class="sb-redup" style="margin:`, jarak(`18px`), ` 0 0;`, font("400", "12px/1.6"), `color:`, warnaRedup, `;word-break:break-all;">`,
+				esc(k.tombolGagal), ` <a class="sb-tautan" href="`, u, `" target="_blank" style="color:`, m.WarnaPrimer, `;">`, esc(tanpaSkema(s.CTAURL)), `</a></p>`)
+		}
+
+		if s.Bantuan != "" {
+			tulis(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:`, jarak(`16px`), ` 0 0;"><tr>`,
+				`<td class="sb-lunak sb-isi" style="background:`, warnaLunak, `;border-radius:12px;padding:12px 16px;`, font("400", "13px/1.6"), `color:`, warnaIsi, `;">`,
+				esc(s.Bantuan))
+			if s.BantuanLabel != "" && s.BantuanURL != "" {
+				tulis(` <a class="sb-tautan" href="`, esc(s.BantuanURL), `" target="_blank" style="color:`, m.WarnaPrimer, `;font-weight:600;">`, esc(s.BantuanLabel), `</a>`)
+			}
+			tulis(`</td></tr></table>`)
+		}
+
+		if s.Catatan != "" {
+			tulis(`<p class="sb-redup sb-garis" style="margin:`, jarak(`18px`), ` 0 0;padding-top:14px;border-top:1px solid `, warnaGaris, `;`, font("400", "13px/1.6"), `color:`, warnaRedup, `;">`,
+				esc(s.Catatan), `</p>`)
+		}
+		tulis(`</td></tr>`)
+	}
+
+	// ── KAKI ─────────────────────────────────────────────────────────────────
 	tautan := func(href, label string) string {
-		return `<a class="sb-tautan" href="` + esc(href) + `" style="color:` + m.WarnaPrimer + `;text-decoration:none;font-weight:600;">` + esc(label) + `</a>`
+		return `<a class="sb-tautan" href="` + esc(href) + `" target="_blank" style="color:` + m.WarnaPrimer + `;text-decoration:none;font-weight:600;">` + esc(label) + `</a>`
 	}
-	tulis(`<tr><td align="center" style="padding:18px 12px 0;">`,
-		`<p class="sb-redup" style="margin:0;`, font("400", "12px/1.7"), `color:`, warnaRedup, `;">`,
-		esc(k.otomatisA))
-	if m.BasisURL != "" {
-		tulis(tautan(m.BasisURL, m.Nama))
-	} else {
-		tulis(esc(m.Nama))
-	}
-	tulis(esc(k.otomatisB))
-	if tb := m.tautanBantuan(bhs); tb != "" {
-		tulis(`<br>`, esc(k.bantuanA), tautan(tb, k.tanyaJawab), `.`)
-	}
+	tulis(`<tr><td align="center" class="px sb-redup" style="padding:20px 12px 0;`, font("400", "12px/1.7"), `color:`, warnaRedup, `;">`)
 	if s.Alasan != "" || m.TautanPengaturan != "" {
-		tulis(`<br>`)
 		if s.Alasan != "" {
 			tulis(esc(s.Alasan))
 		}
@@ -497,15 +639,27 @@ func (s Surat) HTML(m Merek) string {
 			}
 			tulis(tautan(m.TautanPengaturan, k.aturNotif))
 		}
+		tulis(`<br>`)
 	}
-	tulis(`<br>© `, strconv.Itoa(time.Now().Year()), ` `, esc(m.Nama), `</p></td></tr>`)
+	tulis(esc(k.otomatisA))
+	if m.BasisURL != "" {
+		tulis(`<a class="sb-tinta" href="`, esc(m.BasisURL), `" target="_blank" style="color:`, warnaTinta, `;text-decoration:none;font-weight:700;">`, esc(m.Nama), `</a>`)
+	} else {
+		tulis(`<b class="sb-tinta" style="color:`, warnaTinta, `;">`, esc(m.Nama), `</b>`)
+	}
+	tulis(esc(k.otomatisB))
+	if tb := m.tautanBantuan(bhs); tb != "" {
+		tulis(esc(k.bantuanA), tautan(tb, k.tanyaJawab))
+	}
+	tulis(`<br>© `, strconv.Itoa(time.Now().Year()), ` `, esc(m.Nama), `</td></tr>`)
 
 	tulis(`</table></td></tr></table></body></html>`)
 	return b.String()
 }
 
 // TeksPolos merender versi text/plain untuk bagian multipart — klien tanpa HTML
-// dan penyaring spam sama-sama menghargainya. Urutannya mengikuti versi HTML.
+// dan penyaring spam sama-sama menghargainya. Urutannya mengikuti versi HTML:
+// isi sampul (status, judul, sorotan, kode, tombol) lalu badan, lalu alasan.
 func (s Surat) TeksPolos() string {
 	k := s.kamus()
 	var bagian []string
@@ -517,6 +671,18 @@ func (s Surat) TeksPolos() string {
 	if s.Status != "" {
 		tambah("[" + s.Status + "]")
 	}
+	tambah(s.Judul)
+	tambah(strings.TrimSpace(s.Sorotan + "\n" + s.SorotanKet))
+	if s.Kode != "" {
+		kode := k.kode + ": " + s.Kode
+		if s.KodeKeterangan != "" {
+			kode += " (" + s.KodeKeterangan + ")"
+		}
+		tambah(kode)
+	}
+	if s.adaCTA() {
+		tambah(s.CTALabel + ": " + s.CTAURL)
+	}
 	tambah(s.Sapaan)
 	if s.Teks != "" {
 		tambah(s.Teks)
@@ -524,13 +690,6 @@ func (s Surat) TeksPolos() string {
 		for _, p := range s.ParagrafHTML {
 			tambah(lucutiTag(p))
 		}
-	}
-	if s.Kode != "" {
-		kode := k.kode + ": " + s.Kode
-		if s.KodeKeterangan != "" {
-			kode += " (" + s.KodeKeterangan + ")"
-		}
-		tambah(kode)
 	}
 	if baris := s.rincianTerisi(); len(baris) > 0 {
 		var r strings.Builder
@@ -549,9 +708,6 @@ func (s Surat) TeksPolos() string {
 			r.WriteString("\n" + strconv.Itoa(i+1) + ". " + l)
 		}
 		tambah(r.String())
-	}
-	if s.CTALabel != "" && s.CTAURL != "" {
-		tambah(s.CTALabel + ": " + s.CTAURL)
 	}
 	if s.Bantuan != "" {
 		x := s.Bantuan

@@ -7,6 +7,29 @@ Selama `v0.x`, **breaking change boleh terjadi di minor version**. Setelah `v1.0
 
 ---
 
+## [v0.19.0] — surel "Sampul Indigo" (tag git v0.0.71, 1 Des 2026)
+
+### Changed
+
+- `mailer/surat`: `Surat.HTML` dirombak ke kerangka **Sampul Indigo** (keputusan pemilik produk 1 Des 2026). Sampul `WarnaPekat` (radius atas 20px) berisi logo 26px + wordmark, eyebrow status huruf kapital, judul 28px/800, garis aksen 48×2, sorotan, dan tombol CTA beraksen (pil, teks `#2b2350`) — tombol kini DI DALAM sampul, bukan di badan. Badan putih: sapaan, paragraf, tabel rincian, langkah bernomor, tautan cadangan tombol (teksnya tanpa `https://`, href utuh), kotak bantuan, catatan bergaris atas. Kaki: alasan + "Atur notifikasi", "Surel otomatis dari Go Ngaji, mohon tidak dibalas. Butuh bantuan? Tanya Jawab", ©. Alasan: surel lama (pita kepala + kartu) membuat fakta terpenting (jadwal, nominal, kode) tenggelam di tabel; kini terbaca sebelum menggulir. Tested.
+- Nada kini mewarnai eyebrow di atas sampul (info = `WarnaAksen`, sukses `#6ee7b7`, tunggu `#fcd34d`, gagal `#fca5a5`); chip berlatar dan kelas `sb-chip-*` dihapus. Teks status tetap tercetak.
+- `Kode` tampil sebagai sorotan monospace 38px (26px bila > 8 huruf) di sampul dengan `KodeKeterangan` di bawahnya — tidak lagi di kotak badan; tetap tidak pernah masuk preheader.
+- Lapisan `<style>` kini juga memuat aturan ponsel ≤480px (sisi 22px, judul 24px, tombol selebar kartu) selain mode gelap; sampul gelap `#2b2568` lewat `background-color` supaya pola tetap tampil.
+- `TeksPolos()` mengikuti urutan baru: status, judul, sorotan, kode, tombol, lalu badan.
+- `Merek.Tagline` tidak lagi dirender (bidang dipertahankan untuk kompatibilitas).
+
+### Added
+
+- `Surat.Sorotan` + `Surat.SorotanKet`: fakta utama besar di sampul (≤ 16 huruf tampil 34px — nominal/predikat; lebih panjang 23px — tanggal) + keterangan kecil. Opsional.
+- `Merek.PolaURL`: PNG pola sampul (petak 20×20 CSS px; sediakan PNG 40×40). Dipasang lewat atribut `background=` + `bgcolor=` dan `background-color`/`background-image` inline, sehingga klien yang memblokir gambar tetap menampilkan warna pekat polos. URL berkarakter tak aman (spasi, kutip, kurung, `\`, `;`, `<>`) diabaikan. `GoNgaji(basis)` mengisinya `<basis>/surel/pola-titik-harakat.png` (pola "Titik Harakat"; berkasnya wajib disajikan web santri di `public/surel/`).
+
+### Kompatibilitas
+
+- API publik tidak berubah tanda tangannya; pemanggil lama tetap terkompilasi dan surelnya tetap utuh (bagian kosong tidak dirender, sampul polos bila `PolaURL` kosong). Yang berubah hanya tampilan + teks kerangka ("mohon tidak dibalas", "Tombol tidak berfungsi? Buka …").
+- Service yang memakai `GoNgaji(basis)` mendapat `PolaURL` otomatis: pastikan `<basis>/surel/pola-titik-harakat.png` sudah tersaji sebelum naik versi (bila belum, sampul tetap indigo polos — tidak rusak). Service yang mengosongkan `LogoURL` saat basis tak pasti sebaiknya mengosongkan `PolaURL` juga.
+
+---
+
 ## [v0.18.0] — kolom sesi ber-prefiks users_ (tag git v0.0.70, 18 Nov 2026)
 
 ### Changed

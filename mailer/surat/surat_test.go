@@ -33,8 +33,12 @@ func TestHTMLTombolDanKode(t *testing.T) {
 	if !strings.Contains(h, `href="https://x/y?a=1&amp;b=2"`) {
 		t.Fatal("href CTA tidak ter-escape / hilang")
 	}
-	if strings.Count(h, "https://x/y") < 2 {
-		t.Fatal("tautan mentah cadangan tidak dicetak di bawah tombol")
+	if strings.Count(h, `href="https://x/y?a=1&amp;b=2"`) < 2 {
+		t.Fatal("tautan mentah cadangan tidak dicetak di badan")
+	}
+	// Teks tautan cadangan tanpa skema (href tetap utuh).
+	if !strings.Contains(h, `>x/y?a=1&amp;b=2</a>`) {
+		t.Fatal("teks tautan cadangan tidak dipendekkan")
 	}
 }
 
@@ -66,7 +70,7 @@ func TestMerekDiterapkan(t *testing.T) {
 		t.Fatalf("normalisasi basis URL salah: %+v", m)
 	}
 	m2 := Merek{Nama: "Toko <X>", WarnaPrimer: "#111111", WarnaPekat: "#222222", WarnaAksen: "#333333", BasisURL: "https://toko.id"}
-	h := Surat{Judul: "J", Teks: "isi"}.HTML(m2)
+	h := Surat{Judul: "J", Teks: "isi", CTALabel: "B", CTAURL: "https://x"}.HTML(m2)
 	for _, mau := range []string{"#111111", "#222222", "#333333", "Toko &lt;X&gt;"} {
 		if !strings.Contains(h, mau) {
 			t.Fatalf("identitas merek tak diterapkan, mencari %q", mau)
@@ -101,7 +105,7 @@ func utf8Sah(s string) bool { return utf8.ValidString(s) }
 // redup lama yang gagal kontras.
 func TestModeGelapDanPalet(t *testing.T) {
 	h := Surat{Judul: "J", Teks: "isi", Status: "S", CTALabel: "B", CTAURL: "https://x"}.HTML(merekUji())
-	for _, mau := range []string{`content="light dark"`, `prefers-color-scheme:dark`, `class="sb-kartu"`} {
+	for _, mau := range []string{`content="light dark"`, `prefers-color-scheme:dark`, `class="px sb-kartu"`} {
 		if !strings.Contains(h, mau) {
 			t.Fatalf("lapisan mode gelap hilang, mencari %q", mau)
 		}
@@ -139,7 +143,7 @@ func TestKerangkaKartuRincian(t *testing.T) {
 	}
 	h := s.HTML(merekUji())
 	for _, mau := range []string{
-		"Terpilih &lt;x&gt;", "sb-chip-sukses", "Assalamu’alaikum Ahmad &lt;b&gt;,", "BSW-1", "Bebas biaya penuh",
+		"Terpilih &lt;x&gt;", "#6ee7b7", "Assalamu’alaikum Ahmad &lt;b&gt;,", "BSW-1", "Bebas biaya penuh",
 		"Beasiswa &amp; Batch 1", "Yang terjadi selanjutnya", ">2</div>", "Lihat cicilan", "mengajukan beasiswa",
 		`alt="Logo Go Ngaji"`, "https://learning.gongaji.id/logogram-gongaji-white.png",
 	} {
@@ -171,7 +175,7 @@ func TestBahasaKerangka(t *testing.T) {
 		t.Fatal("string Indonesia bocor ke surel Inggris")
 	}
 	id := Surat{Bahasa: "fr", Judul: "J", Teks: "isi"}.HTML(merekUji())
-	if !strings.Contains(id, `<html lang="id"`) || !strings.Contains(id, "mohon tidak membalas") {
+	if !strings.Contains(id, `<html lang="id"`) || !strings.Contains(id, "mohon tidak dibalas") {
 		t.Fatal("bahasa tak dikenal tidak jatuh ke ID")
 	}
 	if SapaanSalam("") != "Assalamu’alaikum," {
@@ -187,5 +191,166 @@ func TestTanpaLogo(t *testing.T) {
 	}
 	if strings.Contains(Surat{Judul: "J"}.HTML(m), "<img") {
 		t.Fatal("<img> muncul padahal LogoURL kosong")
+	}
+}
+
+// bagian: potongan HTML di antara dua penanda (untuk memeriksa letak).
+func bagian(h, dari, sampai string) string {
+	i := strings.Index(h, dari)
+	if i < 0 {
+		return ""
+	}
+	h = h[i:]
+	if j := strings.Index(h, sampai); j >= 0 {
+		return h[:j]
+	}
+	return h
+}
+
+// Kerangka Sampul: eyebrow status, judul, sorotan + keterangan, dan tombol
+// berada DI SAMPUL; sapaan, rincian, tautan cadangan di BADAN.
+func TestSampulSorotanDanTombol(t *testing.T) {
+	s := Surat{
+		Judul: "Jadwal kelas demo dibuka", Status: "Kelas demo", Sapaan: SapaanSalam("Budi"),
+		Sorotan: "Senin, 7 Desember 2026", SorotanKet: "09.48 WIB · <Meet>",
+		Teks: "isi", Rincian: []Baris{{"Kelas", "Ikhwan"}},
+		CTALabel: "Ajukan kelas demo", CTAURL: "https://learning.gongaji.id/kelas-demo",
+	}
+	h := s.HTML(merekUji())
+	sampul := bagian(h, `class="px sb-sampul"`, `class="px sb-kartu"`)
+	badan := bagian(h, `class="px sb-kartu"`, `class="px sb-redup"`)
+	for _, mau := range []string{"Kelas demo", "Jadwal kelas demo dibuka", "Senin, 7 Desember 2026", "09.48 WIB · &lt;Meet&gt;",
+		`class="cta"`, ">Ajukan kelas demo</a>", "#2b2350", "#ffc748", "font:800 23px/1.3"} {
+		if !strings.Contains(sampul, mau) {
+			t.Fatalf("sampul kurang %q", mau)
+		}
+	}
+	for _, mau := range []string{"Assalamu’alaikum Budi,", ">Ikhwan<", "Tombol tidak berfungsi? Buka", ">learning.gongaji.id/kelas-demo</a>"} {
+		if !strings.Contains(badan, mau) {
+			t.Fatalf("badan kurang %q", mau)
+		}
+	}
+	if strings.Contains(badan, "Ajukan kelas demo") {
+		t.Fatal("tombol ikut tercetak di badan")
+	}
+	// Nominal pendek tampil lebih besar dari tanggal.
+	if !strings.Contains(Surat{Judul: "J", Sorotan: "Rp450.000"}.HTML(merekUji()), "font:800 34px/1.2") {
+		t.Fatal("sorotan pendek tidak tampil 34px")
+	}
+	teks := s.TeksPolos()
+	if !strings.Contains(teks, "[Kelas demo]\n\nJadwal kelas demo dibuka\n\nSenin, 7 Desember 2026\n09.48 WIB · <Meet>") {
+		t.Fatalf("sorotan tak muncul sesudah judul di teks polos:\n%s", teks)
+	}
+}
+
+// Kode tampil sebagai sorotan monospace di SAMPUL, bukan di kotak badan; tidak
+// pernah bocor ke preheader.
+func TestKodeDiSampul(t *testing.T) {
+	s := Surat{Judul: "Atur ulang kata sandi", Status: "Kode sekali pakai", Sapaan: "Halo,",
+		Teks: "Masukkan kode di atas.", Kode: "482107", KodeKeterangan: "Berlaku 10 menit"}
+	h := s.HTML(merekUji())
+	sampul := bagian(h, `class="px sb-sampul"`, `class="px sb-kartu"`)
+	if !strings.Contains(sampul, ">482107</div>") || !strings.Contains(sampul, "Berlaku 10 menit") || !strings.Contains(sampul, "monospace") {
+		t.Fatal("kode tidak tampil di sampul sebagai monospace")
+	}
+	if !strings.Contains(sampul, "font:700 38px/1.2") {
+		t.Fatal("kode pendek tidak tampil 38px")
+	}
+	if strings.Contains(bagian(h, `class="px sb-kartu"`, "</body>"), "482107") {
+		t.Fatal("kode masih tercetak di badan")
+	}
+	if strings.Contains(s.preheader(), "482107") {
+		t.Fatal("kode bocor ke preheader")
+	}
+	if !strings.Contains(Surat{Judul: "J", Kode: "BSW-ABCD-1234"}.HTML(merekUji()), "font:700 26px/1.2") {
+		t.Fatal("kode panjang tidak diperkecil")
+	}
+}
+
+// Pemanggil lama (tanpa Sorotan/PolaURL, Merek dibangun tangan) tetap
+// menghasilkan surel utuh: sampul polos, tanpa blok sorotan kosong.
+func TestKompatibelPemanggilLama(t *testing.T) {
+	m := Merek{Nama: "Lama", WarnaPrimer: "#5145b9", WarnaPekat: "#3f3596", WarnaAksen: "#ffc748"}
+	h := Surat{Judul: "J", Teks: "isi", CTALabel: "Buka", CTAURL: "https://x"}.HTML(m)
+	if strings.Contains(h, "background-image") || strings.Contains(h, ` background="`) {
+		t.Fatal("pola dipasang padahal PolaURL kosong")
+	}
+	if strings.Contains(h, "font:800 23px") || strings.Contains(h, "font:800 34px") || strings.Contains(h, "monospace") {
+		t.Fatal("blok sorotan/kode kosong ikut dirender")
+	}
+	if !strings.Contains(h, `bgcolor="#3f3596"`) || !strings.Contains(h, "background-color:#3f3596") {
+		t.Fatal("warna pekat sampul hilang")
+	}
+	// Tanpa isi badan: sampul jadi kartu utuh (radius keempat sudut), tanpa badan.
+	h = Surat{Judul: "Hanya judul"}.HTML(m)
+	if strings.Contains(h, `class="px sb-kartu"`) || !strings.Contains(h, "border-radius:20px;padding:26px") {
+		t.Fatal("surel tanpa badan masih merender badan kosong")
+	}
+}
+
+// Pola sampul: PNG lewat atribut background= + background-image (petak 20px),
+// dengan background-color/bgcolor cadangan. URL yang tak aman diabaikan.
+func TestPolaSampul(t *testing.T) {
+	m := merekUji()
+	if m.PolaURL != "https://learning.gongaji.id/surel/pola-titik-harakat.png" {
+		t.Fatalf("PolaURL GoNgaji salah: %q", m.PolaURL)
+	}
+	h := Surat{Judul: "J", Teks: "isi"}.HTML(m)
+	for _, mau := range []string{
+		`background="https://learning.gongaji.id/surel/pola-titik-harakat.png"`,
+		`background-image:url(https://learning.gongaji.id/surel/pola-titik-harakat.png)`,
+		`background-size:20px 20px`, `bgcolor="#3f3596"`, `background-color:#3f3596`,
+	} {
+		if !strings.Contains(h, mau) {
+			t.Fatalf("pola sampul kurang %q", mau)
+		}
+	}
+	if strings.Contains(h, ".svg") {
+		t.Fatal("SVG dipakai di surel (Gmail tidak merendernya)")
+	}
+	m.PolaURL = `https://x/a.png);background:url(javascript:1`
+	if h := (Surat{Judul: "J"}).HTML(m); strings.Contains(h, "background-image") || strings.Contains(h, "javascript") {
+		t.Fatal("PolaURL tak aman tidak diabaikan")
+	}
+	if GoNgaji("").PolaURL != "" {
+		t.Fatal("basis kosong tak boleh menghasilkan PolaURL relatif")
+	}
+}
+
+// Nada → warna eyebrow di atas sampul; teks status tetap tercetak.
+func TestNadaEyebrow(t *testing.T) {
+	for nada, warna := range map[Nada]string{NadaInfo: "#ffc748", "": "#ffc748", NadaSukses: "#6ee7b7", NadaTunggu: "#fcd34d", NadaGagal: "#fca5a5"} {
+		h := Surat{Judul: "J", Status: "Status " + string(nada), Nada: nada}.HTML(merekUji())
+		eyebrow := bagian(h, "letter-spacing:.16em", "</div>")
+		if !strings.Contains(eyebrow, "color:"+warna) || !strings.Contains(eyebrow, "Status "+string(nada)) {
+			t.Fatalf("nada %q: eyebrow %q, mau warna %s", nada, eyebrow, warna)
+		}
+	}
+}
+
+// Ponsel ≤480px: sisi 22px, judul 24px, tombol penuh; mode gelap: sampul tetap
+// pekat (background-color, bukan shorthand yang menghapus pola).
+func TestPonselDanGelap(t *testing.T) {
+	h := Surat{Judul: "J", Teks: "isi"}.HTML(merekUji())
+	for _, mau := range []string{"@media (max-width:480px)", ".px{padding-left:22px!important", ".h1{font-size:24px!important;}",
+		".cta{width:100%!important;}", ".cta a{display:block!important", ".sb-sampul{background-color:#2b2568!important;}"} {
+		if !strings.Contains(h, mau) {
+			t.Fatalf("lapisan <style> kurang %q", mau)
+		}
+	}
+}
+
+// Kaki: alasan + "Atur notifikasi" bila TautanPengaturan diisi.
+func TestKakiAturNotifikasi(t *testing.T) {
+	m := merekUji()
+	h := Surat{Judul: "J", Alasan: "Kamu menerima surel ini karena X."}.HTML(m)
+	if strings.Contains(h, "Atur notifikasi") {
+		t.Fatal("tautan pengaturan muncul padahal kosong")
+	}
+	m.TautanPengaturan = "https://learning.gongaji.id/profil/notifikasi"
+	h = Surat{Judul: "J", Alasan: "Kamu menerima surel ini karena X."}.HTML(m)
+	if !strings.Contains(h, `karena X. <a class="sb-tautan" href="https://learning.gongaji.id/profil/notifikasi"`) ||
+		!strings.Contains(h, ">Atur notifikasi</a>") || !strings.Contains(h, ">Tanya Jawab</a>") {
+		t.Fatal("kaki tidak memuat alasan + Atur notifikasi + Tanya Jawab")
 	}
 }
