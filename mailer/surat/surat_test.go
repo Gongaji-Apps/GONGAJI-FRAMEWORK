@@ -76,7 +76,7 @@ func TestMerekDiterapkan(t *testing.T) {
 			t.Fatalf("identitas merek tak diterapkan, mencari %q", mau)
 		}
 	}
-	if strings.Contains(h, "Tanya Jawab") {
+	if strings.Contains(h, "Tanya jawab") {
 		t.Fatal("baris bantuan muncul padahal TautanBantuan kosong")
 	}
 }
@@ -350,7 +350,7 @@ func TestKakiAturNotifikasi(t *testing.T) {
 	m.TautanPengaturan = "https://learning.gongaji.id/profil/notifikasi"
 	h = Surat{Judul: "J", Alasan: "Kamu menerima surel ini karena X."}.HTML(m)
 	if !strings.Contains(h, `karena X. <a class="sb-tautan" href="https://learning.gongaji.id/profil/notifikasi"`) ||
-		!strings.Contains(h, ">Atur notifikasi</a>") || !strings.Contains(h, ">Tanya Jawab</a>") {
-		t.Fatal("kaki tidak memuat alasan + Atur notifikasi + Tanya Jawab")
+		!strings.Contains(h, ">Atur notifikasi</a>") || !strings.Contains(h, ">Tanya jawab</a>") {
+		t.Fatal("kaki tidak memuat alasan + Atur notifikasi + Tanya jawab")
 	}
 }

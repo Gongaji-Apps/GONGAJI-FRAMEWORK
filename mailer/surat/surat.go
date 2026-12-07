@@ -318,7 +318,7 @@ const aturanGelap = `.sb-latar{background:#0f1420!important;}` +
 // kamus: string kerangka per bahasa.
 type kamus struct {
 	tombolGagal string // "Tombol tidak berfungsi? Buka"
-	otomatisA   string // "Surel otomatis dari "
+	otomatisA   string // "Email otomatis dari "
 	otomatisB   string // ", mohon tidak dibalas."
 	bantuanA    string // " Butuh bantuan? "
 	tanyaJawab  string
@@ -331,10 +331,10 @@ type kamus struct {
 var kamusBahasa = map[string]kamus{
 	ID: {
 		tombolGagal: "Tombol tidak berfungsi? Buka",
-		otomatisA:   "Surel otomatis dari ",
+		otomatisA:   "Email otomatis dari ",
 		otomatisB:   ", mohon tidak dibalas.",
 		bantuanA:    " Butuh bantuan? ",
-		tanyaJawab:  "Tanya Jawab",
+		tanyaJawab:  "Tanya jawab",
 		langkah:     "Yang terjadi selanjutnya",
 		kode:        "Kode",
 		aturNotif:   "Atur notifikasi",
