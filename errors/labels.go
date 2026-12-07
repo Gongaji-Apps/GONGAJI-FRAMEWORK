@@ -131,3 +131,9 @@ func labelAtauData(table string) string {
 	}
 	return "Data"
 }
+
+// MsgPeriksaIsian — ringkasan galat validasi (rincian per medan ada di meta). Netral tanpa
+// sapaan ("Anda"/"kamu") karena tampil di semua aplikasi: landing & web santri bersapaan
+// "kamu", CMS & Donasiqu tidak (7 Des 2026; dulu "Periksa kembali isian Anda."). Service yang
+// membangun galat validasi sendiri (NewBadRequestValidation) memakai konstanta ini juga.
+const MsgPeriksaIsian = "Ada isian yang perlu diperiksa."

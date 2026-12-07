@@ -7,6 +7,23 @@ Selama `v0.x`, **breaking change boleh terjadi di minor version**. Setelah `v1.0
 
 ---
 
+## [v0.19.2] — pesan galat validasi netral (tag git v0.0.73, 7 Des 2026)
+
+### Changed
+- Ringkasan galat validasi (`binding`) kini `errors.MsgPeriksaIsian` = "Ada isian yang perlu diperiksa." (dulu "Periksa kembali isian Anda."). Netral tanpa sapaan karena tampil di landing & web santri (sapaan "kamu") maupun CMS/Donasiqu.
+- `errors.Normalize`: duplikat → "<Label> yang sama sudah ada. Periksa kembali isiannya."; check constraint → "Ada isian yang nilainya tidak sesuai aturan."
+
+### Added
+- Konstanta `errors.MsgPeriksaIsian` untuk service yang membangun galat validasi sendiri (`NewBadRequestValidation`).
+
+### Catatan klien
+- Klien yang mencocokkan teks lama (web santri & CMS `src/lib/galat.ts`) sudah menerima kedua bentuk sejak 7 Des 2026 (web 929267b, CMS 1a8ee35). Smoke test service yang membandingkan teks lama (mis. GONGAJI-API-QR `test/smoke/smoke.sh`) perlu diperbarui saat naik ke versi ini.
+
+## [v0.19.1] — kaki surel standar redaksi (tag git v0.0.72, 7 Des 2026)
+
+### Changed
+- Kaki surel "Email otomatis dari …" + "Tanya jawab" (standar redaksi 7 Des 2026).
+
 ## [v0.19.0] — surel "Sampul Indigo" (tag git v0.0.71, 1 Des 2026)
 
 ### Changed

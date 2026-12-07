@@ -49,7 +49,7 @@ func NormalizeDBError(err error, tableName string) error {
 
 	switch {
 	case IsDuplicateError(err):
-		return NewConflict(label + " yang sama sudah ada. Periksa kembali isian Anda.")
+		return NewConflict(label + " yang sama sudah ada. Periksa kembali isiannya.")
 	case IsForeignKeyError(err):
 		if hasPg && strings.Contains(pgErr.Message, "still referenced") {
 			return NewConflict(label + " tidak bisa dihapus karena masih dipakai oleh data lain.")
@@ -61,7 +61,7 @@ func NormalizeDBError(err error, tableName string) error {
 		}
 		return NewBadRequest("Ada isian wajib yang masih kosong.")
 	case IsCheckConstraintError(err):
-		return NewBadRequest("Ada isian yang nilainya tidak sesuai aturan. Periksa kembali isian Anda.")
+		return NewBadRequest("Ada isian yang nilainya tidak sesuai aturan.")
 	default:
 		return NewInternalServerError("Terjadi kesalahan saat menyimpan " + strings.ToLower(label) + ". Coba lagi beberapa saat lagi.")
 	}

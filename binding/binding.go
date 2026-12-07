@@ -14,7 +14,7 @@ import (
 
 // Pesan ringkas galat validasi — rincian per medan ada di meta.
 const (
-	validationMessageID = "Periksa kembali isian Anda."
+	validationMessageID = errors.MsgPeriksaIsian
 	validationMessageEN = "Please check your input."
 )
 
