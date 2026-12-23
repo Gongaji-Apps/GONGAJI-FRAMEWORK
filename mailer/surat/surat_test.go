@@ -354,3 +354,28 @@ func TestKakiAturNotifikasi(t *testing.T) {
 		t.Fatal("kaki tidak memuat alasan + Atur notifikasi + Tanya jawab")
 	}
 }
+
+// Merek Qursus: sampul cerah — tautan versi tua, eyebrow pucat, dan palet gelap biru;
+// tak ada sisa indigo di keluarannya. Merek Go Ngaji tetap memakai palet lamanya.
+func TestMerekQursus(t *testing.T) {
+	s := Surat{
+		Judul: "Izin disetujui", Status: "Disetujui", Nada: NadaSukses,
+		Sorotan: "Sabtu, 26 Des", SorotanKet: "Pukul 05.00 WIB",
+		ParagrafHTML: []string{"Isi."}, Langkah: []string{"Buka kelas."},
+		CTALabel: "Buka", CTAURL: "https://contoh.id/x",
+	}
+	h := s.HTML(Qursus("https://contoh.id"))
+	for _, w := range []string{"background-color:#10a8e5;", "color:#0371a1;", "#e3fdec", ".sb-sampul{background-color:#11425a", ".sb-tautan{color:#58bdf1"} {
+		if !strings.Contains(h, w) {
+			t.Errorf("merek Qursus tak memuat %q", w)
+		}
+	}
+	for _, w := range []string{"#5145b9", "#3f3596", "#2b2568", "#d6d3f0", "#ecebfb", "#262347", "#a5a0f5"} {
+		if strings.Contains(h, w) {
+			t.Errorf("sisa warna indigo %s di merek Qursus", w)
+		}
+	}
+	if g := s.HTML(GoNgaji("https://contoh.id")); !strings.Contains(g, "background-color:#3f3596;") || !strings.Contains(g, ".sb-sampul{background-color:#2b2568") {
+		t.Error("palet Go Ngaji berubah")
+	}
+}

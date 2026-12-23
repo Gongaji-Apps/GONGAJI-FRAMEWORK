@@ -121,6 +121,12 @@ type Merek struct {
 	WarnaPekat  string // latar sampul, mis. "#3f3596"
 	WarnaAksen  string // tombol CTA + garis pendek + eyebrow NadaInfo, mis. "#ffc748"
 
+	// SampulCerah = WarnaPekat justru warna CERAH (mis. biru Qursus #10a8e5, putih
+	// hanya 2,7:1 di atasnya). Teks kecil di sampul lalu memakai putih penuh dan
+	// eyebrow warna pucat, angka langkah memakai WarnaPrimer, dan mode gelap memakai
+	// palet biru. Kosong = palet indigo Go Ngaji.
+	SampulCerah bool
+
 	// PolaURL (opsional) = URL absolut PNG pola sampul yang diulang (tile).
 	// Disajikan sebagai petak 20x20 CSS px (background-size), jadi sediakan PNG
 	// 40x40 (2x) supaya tajam di layar retina. Kosong = sampul polos. URL yang
@@ -164,6 +170,18 @@ func GoNgaji(basisURL string) Merek {
 		m.TautanBantuan = basisURL + "/faq"
 		m.TautanBantuanEN = basisURL + "/en/faq"
 	}
+	return m
+}
+
+// Qursus memulangkan merek web Qursus (biru cerah #10a8e5 + teks putih, aksen emas —
+// tema `qursus` di @gongaji/ui, keputusan pemilik 23 Des 2026). Nama, logo, pola, dan
+// tautannya sama dengan GoNgaji: yang berbeda hanya warnanya. WarnaPrimer dipakai untuk
+// TEKS tautan, jadi nilainya versi tua #0371a1 (5,4:1 di putih).
+func Qursus(basisURL string) Merek {
+	m := GoNgaji(basisURL)
+	m.WarnaPrimer = "#0371a1"
+	m.WarnaPekat = "#10a8e5"
+	m.SampulCerah = true
 	return m
 }
 
@@ -278,21 +296,51 @@ var warnaEyebrow = map[Nada]string{
 	NadaGagal:  "#fca5a5",
 }
 
+// warnaEyebrowCerah: padanannya di sampul cerah — semuanya nyaris putih, karena warna
+// yang lebih pekat tenggelam. Pembedanya tetap teks status itu sendiri.
+var warnaEyebrowCerah = map[Nada]string{
+	NadaInfo:   "#fff3a6",
+	NadaTunggu: "#fff3a6",
+	NadaSukses: "#e3fdec",
+	NadaGagal:  "#ffeded",
+}
+
 func warnaStatus(n Nada, m Merek) string {
+	if m.SampulCerah {
+		if w, ok := warnaEyebrowCerah[n]; ok {
+			return w
+		}
+		return "#ffffff"
+	}
 	if w, ok := warnaEyebrow[n]; ok {
 		return w
 	}
 	return m.WarnaAksen
 }
 
+// palet: warna turunan sampul & badan yang bergantung pada SampulCerah.
+type palet struct {
+	ketSampul, lembut, nomor                             string
+	gelapSampul, gelapTautan, gelapNomor, gelapNomorTeks string
+}
+
+func (m Merek) palet() palet {
+	if m.SampulCerah {
+		return palet{"#ffffff", "#e3f1fa", m.WarnaPrimer, "#11425a", "#58bdf1", "#0d2f40", "#b8e2fa"}
+	}
+	return palet{warnaKetSampul, warnaLembut, m.WarnaPekat, "#2b2568", "#a5a0f5", "#262347", "#c9c5ea"}
+}
+
 // gayaKepala: satu-satunya <style>. Klien yang mengabaikannya tetap mendapat
 // surel desktop terang inline yang utuh.
-const gayaKepala = `<style>` +
-	`:root{color-scheme:light dark;supported-color-schemes:light dark;}` +
-	`body{margin:0;}` +
-	`@media (max-width:480px){` + aturanPonsel + `}` +
-	`@media (prefers-color-scheme:dark){` + aturanGelap + `}` +
-	`</style>`
+func gayaKepala(p palet) string {
+	return `<style>` +
+		`:root{color-scheme:light dark;supported-color-schemes:light dark;}` +
+		`body{margin:0;}` +
+		`@media (max-width:480px){` + aturanPonsel + `}` +
+		`@media (prefers-color-scheme:dark){` + aturanGelap(p) + `}` +
+		`</style>`
+}
 
 // aturanPonsel: sisi 22px, judul 24px, tombol penuh selebar kartu.
 const aturanPonsel = `.px{padding-left:22px!important;padding-right:22px!important;}` +
@@ -304,16 +352,18 @@ const aturanPonsel = `.px{padding-left:22px!important;padding-right:22px!importa
 // aturanGelap: palet gelap. Sampul tetap warna pekat, hanya lebih dalam —
 // sengaja background-COLOR (bukan shorthand background) supaya gambar pola
 // tidak ikut terhapus.
-const aturanGelap = `.sb-latar{background:#0f1420!important;}` +
-	`.sb-sampul{background-color:#2b2568!important;}` +
-	`.sb-kartu{background:#171d2b!important;border-color:#2a3447!important;}` +
-	`.sb-lunak{background:#1c2333!important;}` +
-	`.sb-garis{border-color:#2a3447!important;}` +
-	`.sb-tinta{color:#e6ebf2!important;}` +
-	`.sb-isi{color:#c3cad6!important;}` +
-	`.sb-redup{color:#97a1b0!important;}` +
-	`.sb-tautan{color:#a5a0f5!important;}` +
-	`.sb-nomor{background:#262347!important;color:#c9c5ea!important;}`
+func aturanGelap(p palet) string {
+	return `.sb-latar{background:#0f1420!important;}` +
+		`.sb-sampul{background-color:` + p.gelapSampul + `!important;}` +
+		`.sb-kartu{background:#171d2b!important;border-color:#2a3447!important;}` +
+		`.sb-lunak{background:#1c2333!important;}` +
+		`.sb-garis{border-color:#2a3447!important;}` +
+		`.sb-tinta{color:#e6ebf2!important;}` +
+		`.sb-isi{color:#c3cad6!important;}` +
+		`.sb-redup{color:#97a1b0!important;}` +
+		`.sb-tautan{color:` + p.gelapTautan + `!important;}` +
+		`.sb-nomor{background:` + p.gelapNomor + `!important;color:` + p.gelapNomorTeks + `!important;}`
+}
 
 // kamus: string kerangka per bahasa.
 type kamus struct {
@@ -450,7 +500,7 @@ func (s Surat) HTML(m Merek) string {
 		`<meta name="viewport" content="width=device-width,initial-scale=1">`,
 		`<meta http-equiv="x-ua-compatible" content="ie=edge">`,
 		`<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">`,
-		`<title>`, esc(s.Judul), `</title>`, gayaKepala, `</head>`,
+		`<title>`, esc(s.Judul), `</title>`, gayaKepala(m.palet()), `</head>`,
 		`<body class="sb-latar" style="margin:0;padding:0;background:`, warnaLatar, `;-webkit-text-size-adjust:100%;">`)
 
 	// Preheader: cuplikan di daftar masuk, di samping subjek. Tanpa ini yang
@@ -514,7 +564,7 @@ func (s Surat) HTML(m Merek) string {
 		tulis(`<div style="`, font("800", ukuran), `color:#ffffff;">`, esc(s.Sorotan), `</div>`)
 	}
 	if s.SorotanKet != "" {
-		tulis(`<div style="margin:4px 0 0;`, font("600", "15px/1.5"), `color:`, warnaKetSampul, `;">`, esc(s.SorotanKet), `</div>`)
+		tulis(`<div style="margin:4px 0 0;`, font("600", "15px/1.5"), `color:`, m.palet().ketSampul, `;">`, esc(s.SorotanKet), `</div>`)
 	}
 	if s.Kode != "" {
 		atas := `0`
@@ -528,7 +578,7 @@ func (s Surat) HTML(m Merek) string {
 		tulis(`<div class="sb-kode" style="margin:`, atas, ` 0 0;font:700 `, ukuran, `/1.2 `, fontKode, `;letter-spacing:.24em;color:#ffffff;word-break:break-all;">`,
 			esc(s.Kode), `</div>`)
 		if s.KodeKeterangan != "" {
-			tulis(`<div style="margin:4px 0 0;`, font("600", "15px/1.5"), `color:`, warnaKetSampul, `;">`, esc(s.KodeKeterangan), `</div>`)
+			tulis(`<div style="margin:4px 0 0;`, font("600", "15px/1.5"), `color:`, m.palet().ketSampul, `;">`, esc(s.KodeKeterangan), `</div>`)
 		}
 	}
 
@@ -593,7 +643,7 @@ func (s Surat) HTML(m Merek) string {
 				`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">`)
 			for i, l := range langkah {
 				tulis(`<tr><td width="32" style="padding:4px 10px 4px 0;vertical-align:top;">`,
-					`<div class="sb-nomor" style="width:22px;height:22px;border-radius:11px;background:`, warnaLembut, `;color:`, m.WarnaPekat, `;text-align:center;`, font("700", "12px/22px"), `">`,
+					`<div class="sb-nomor" style="width:22px;height:22px;border-radius:11px;background:`, m.palet().lembut, `;color:`, m.palet().nomor, `;text-align:center;`, font("700", "12px/22px"), `">`,
 					strconv.Itoa(i+1), `</div></td>`,
 					`<td class="sb-isi" style="padding:4px 0;vertical-align:top;`, font("400", "14px/1.55"), `color:`, warnaIsi, `;">`, esc(l), `</td></tr>`)
 			}

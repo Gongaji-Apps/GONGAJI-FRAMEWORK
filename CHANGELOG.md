@@ -7,6 +7,12 @@ Selama `v0.x`, **breaking change boleh terjadi di minor version**. Setelah `v1.0
 
 ---
 
+## [v0.20.0] — merek surel Qursus (tag git v0.0.74, 23 Des 2026)
+
+### Added
+- `surat.Qursus(basisURL)`: merek surel web Qursus — sampul biru cerah #10a8e5 dengan teks putih, tautan #0371a1, tombol emas tetap. Nama, logo, dan pola sama dengan `GoNgaji`.
+- `Merek.SampulCerah`: menandai warna sampul yang cerah; teks kecil di sampul, angka langkah, dan mode gelap memakai palet yang sesuai. `GoNgaji` tidak berubah.
+
 ## [v0.19.2] — pesan galat validasi netral (tag git v0.0.73, 7 Des 2026)
 
 ### Changed
