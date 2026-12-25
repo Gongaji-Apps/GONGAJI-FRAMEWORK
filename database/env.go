@@ -50,6 +50,11 @@ type EnvOptions struct {
 
 	// StatementTimeout meneruskan Config.StatementTimeout. 0 = tidak diaktifkan.
 	StatementTimeout time.Duration
+
+	// DisableJIT dan ForceCustomPlan meneruskan Config dengan nama yang sama. Disarankan
+	// menyala untuk service API; biarkan mati untuk pekerjaan analitik.
+	DisableJIT      bool
+	ForceCustomPlan bool
 }
 
 // ConfigFromEnv menyusun Config dari env var DB_POSTGRES_* plus profil opts.
@@ -68,6 +73,8 @@ func ConfigFromEnv(opts EnvOptions) Config {
 		MaxLifetime:      DefaultMaxLifetime,
 		LogLevel:         logger.Info,
 		StatementTimeout: opts.StatementTimeout,
+		DisableJIT:       opts.DisableJIT,
+		ForceCustomPlan:  opts.ForceCustomPlan,
 	}
 
 	if opts.Production {

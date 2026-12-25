@@ -7,6 +7,12 @@ Selama `v0.x`, **breaking change boleh terjadi di minor version**. Setelah `v1.0
 
 ---
 
+## [v0.21.0] — setelan rencana kueri untuk API (tag git v0.0.75, 26 Des 2026)
+
+### Added
+- `database.Config`/`EnvOptions`: `DisableJIT` (jit=off) dan `ForceCustomPlan` (plan_cache_mode=force_custom_plan), dikirim per koneksi lewat `options` bersama `statement_timeout`. Keduanya mati secara bawaan, jadi service yang belum mengaturnya tidak berubah.
+- Alasannya diukur di QURSUS dengan 20 ribu pendaftaran & 428 ribu kehadiran: daftar grup 2,4 → 0,3 detik tanpa JIT; laporan corong pendaftaran yang 0,03 detik berubah menjadi 4 detik sesudah lima panggilan karena rencana generik.
+
 ## [v0.20.0] — merek surel Qursus (tag git v0.0.74, 23 Des 2026)
 
 ### Added

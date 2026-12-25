@@ -70,4 +70,11 @@ func TestBuildDSN_ConnectTimeout(t *testing.T) {
 	if dsn := buildDSN(Config{StatementTimeout: 15 * time.Second}); !strings.Contains(dsn, "options='-c statement_timeout=15000'") {
 		t.Errorf("statement_timeout hilang: %s", dsn)
 	}
+	if dsn := buildDSN(Config{}); strings.Contains(dsn, "options=") {
+		t.Errorf("tanpa setelan server, options tak boleh ada: %s", dsn)
+	}
+	mau := "options='-c statement_timeout=15000 -c jit=off -c plan_cache_mode=force_custom_plan'"
+	if dsn := buildDSN(Config{StatementTimeout: 15 * time.Second, DisableJIT: true, ForceCustomPlan: true}); !strings.Contains(dsn, mau) {
+		t.Errorf("setelan server tidak terangkai: %s", dsn)
+	}
 }

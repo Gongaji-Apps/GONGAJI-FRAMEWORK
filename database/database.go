@@ -2,6 +2,7 @@ package database
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/driver/postgres"
@@ -42,6 +43,19 @@ type Config struct {
 	// StatementTimeout (opsional) menyetel server-side statement_timeout per koneksi
 	// sebagai pengaman query lambat. 0 = tidak diaktifkan (perilaku lama).
 	StatementTimeout time.Duration
+
+	// DisableJIT (opsional) mematikan kompilasi JIT Postgres di koneksi ini (jit=off). JIT
+	// menguntungkan kueri analitik yang berjalan belasan detik; untuk API, kompilasinya bisa
+	// berkali lipat lebih lama daripada kuerinya (26 Des 2026: daftar grup QURSUS 2,4 detik,
+	// 0,3 detik tanpa JIT — hanya 20 baris yang dibaca). false = mengikuti setelan server.
+	DisableJIT bool
+
+	// ForceCustomPlan (opsional) membuat Postgres selalu merencanakan kueri menurut parameternya
+	// (plan_cache_mode=force_custom_plan). Bawaannya, sesudah lima kali dipakai pada koneksi yang
+	// sama, prepared statement boleh beralih ke rencana generik; untuk kueri bersaringan opsional
+	// (`$1 = '' OR kolom = $1`) rencana itu bisa ratusan kali lebih lambat, dan gejalanya
+	// menyesatkan: laporan yang tadinya cepat mendadak lambat. false = mengikuti setelan server.
+	ForceCustomPlan bool
 
 	// ConnectTimeout membatasi pembukaan koneksi baru (connect_timeout libpq, dibulatkan
 	// ke atas ke detik penuh). 0 = DefaultConnectTimeout.
@@ -112,11 +126,26 @@ func buildDSN(cfg Config) string {
 		int64((connectTimeout+time.Second-1)/time.Second),
 	)
 
-	if cfg.StatementTimeout > 0 {
-		dsn += fmt.Sprintf(" options='-c statement_timeout=%d'", cfg.StatementTimeout.Milliseconds())
+	if opsi := opsiServer(cfg); len(opsi) > 0 {
+		dsn += " options='-c " + strings.Join(opsi, " -c ") + "'"
 	}
 
 	return dsn
+}
+
+// opsiServer: setelan server per koneksi yang diminta Config, siap dirangkai ke `options`.
+func opsiServer(cfg Config) []string {
+	var opsi []string
+	if cfg.StatementTimeout > 0 {
+		opsi = append(opsi, fmt.Sprintf("statement_timeout=%d", cfg.StatementTimeout.Milliseconds()))
+	}
+	if cfg.DisableJIT {
+		opsi = append(opsi, "jit=off")
+	}
+	if cfg.ForceCustomPlan {
+		opsi = append(opsi, "plan_cache_mode=force_custom_plan")
+	}
+	return opsi
 }
 
 func NewPostgres(cfg Config) (*gorm.DB, error) {
