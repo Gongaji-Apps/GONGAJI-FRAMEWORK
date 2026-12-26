@@ -1488,7 +1488,8 @@ type Surat struct {
 func GoNgaji(basisURL string) Merek      // merek bawaan Go Ngaji (indigo + emas + pola Titik Harakat)
 func SapaanSalam(nama string) string     // "Assalamu’alaikum Budi,"
 func (s Surat) HTML(m Merek) string      // dokumen surel utuh
-func (s Surat) TeksPolos() string        // versi text/plain (multipart)
+func (s Surat) TeksPolosUntuk(m Merek) string // versi text/plain (multipart), berkaki sama dengan HTML
+func (s Surat) TeksPolos() string        // sama, tanpa nama pengirim dan tautan kaki
 ```
 
 ### Pemakaian
@@ -1507,7 +1508,7 @@ s := surat.Surat{
 }
 err := mail.Send(ctx, mailer.Message{
     To: []string{to}, Subject: s.Judul,
-    HTMLBody: s.HTML(m), TextBody: s.TeksPolos(),
+    HTMLBody: s.HTML(m), TextBody: s.TeksPolosUntuk(m),
 })
 ```
 

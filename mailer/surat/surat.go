@@ -26,7 +26,9 @@
 // kecil, tombol selebar kartu; (2) mode gelap — gaya inline tetap palet terang
 // yang lengkap, sedangkan klien yang menghormati prefers-color-scheme (Apple
 // Mail, Outlook.com) menimpanya lewat kelas sb-*. Klien yang membuang <style>
-// tetap mendapat surel desktop terang yang utuh.
+// tetap mendapat surel desktop terang yang utuh. Outlook desktop (mesin Word) tak
+// mengenal max-width dan jatuh ke Times New Roman bila huruf pertama tumpukannya tak
+// dikenal; keduanya ditangani lewat komentar bersyarat [if mso] yang tak dibaca klien lain.
 //
 // Pola sampul adalah GAMBAR PNG ber-hosting (bukan SVG — Gmail & Outlook tidak
 // merendernya), dipasang tiga lapis: atribut background= dan bgcolor= pada
@@ -58,7 +60,7 @@
 //		CTAURL:     "https://learning.gongaji.id/tagihan",
 //	}
 //	msg := mailer.Message{To: []string{to}, Subject: s.Judul,
-//		HTMLBody: s.HTML(m), TextBody: s.TeksPolos()}
+//		HTMLBody: s.HTML(m), TextBody: s.TeksPolosUntuk(m)}
 package surat
 
 import (
@@ -375,7 +377,6 @@ type kamus struct {
 	langkah     string
 	kode        string
 	aturNotif   string
-	logoAlt     string // "Logo "
 }
 
 var kamusBahasa = map[string]kamus{
@@ -388,7 +389,6 @@ var kamusBahasa = map[string]kamus{
 		langkah:     "Yang terjadi selanjutnya",
 		kode:        "Kode",
 		aturNotif:   "Atur notifikasi",
-		logoAlt:     "Logo ",
 	},
 	EN: {
 		tombolGagal: "Button not working? Open",
@@ -399,7 +399,6 @@ var kamusBahasa = map[string]kamus{
 		langkah:     "What happens next",
 		kode:        "Code",
 		aturNotif:   "Manage notifications",
-		logoAlt:     "Logo ",
 	},
 }
 
@@ -481,6 +480,15 @@ func (s Surat) adaBadan() bool {
 
 func (s Surat) adaCTA() bool { return s.CTALabel != "" && s.CTAURL != "" }
 
+// gayaOutlook: huruf untuk Outlook desktop saja. Kode tetap berhuruf lebar tetap.
+func (s Surat) gayaOutlook() string {
+	kode := ""
+	if s.Kode != "" {
+		kode = `.sb-kode{font-family:Consolas,'Courier New',monospace!important;}`
+	}
+	return `<!--[if mso]><style>*{font-family:Arial,sans-serif!important;}` + kode + `</style><![endif]-->`
+}
+
 // HTML merender surat menjadi dokumen surel utuh dengan identitas m.
 func (s Surat) HTML(m Merek) string {
 	k := s.kamus()
@@ -500,7 +508,7 @@ func (s Surat) HTML(m Merek) string {
 		`<meta name="viewport" content="width=device-width,initial-scale=1">`,
 		`<meta http-equiv="x-ua-compatible" content="ie=edge">`,
 		`<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">`,
-		`<title>`, esc(s.Judul), `</title>`, gayaKepala(m.palet()), `</head>`,
+		`<title>`, esc(s.Judul), `</title>`, gayaKepala(m.palet()), s.gayaOutlook(), `</head>`,
 		`<body class="sb-latar" style="margin:0;padding:0;background:`, warnaLatar, `;-webkit-text-size-adjust:100%;">`)
 
 	// Preheader: cuplikan di daftar masuk, di samping subjek. Tanpa ini yang
@@ -511,6 +519,8 @@ func (s Surat) HTML(m Merek) string {
 
 	tulis(`<table role="presentation" class="sb-latar" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:`, warnaLatar, `;">`,
 		`<tr><td align="center" style="padding:28px 12px;">`,
+		// Tabel hantu: Outlook desktop mengabaikan max-width dan melebarkan surel selebar jendela.
+		`<!--[if mso]><table role="presentation" width="600" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->`,
 		`<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;">`)
 
 	// ── SAMPUL ───────────────────────────────────────────────────────────────
@@ -534,8 +544,9 @@ func (s Surat) HTML(m Merek) string {
 	tulis(`<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`)
 	if m.LogoURL != "" {
 		tulis(`<td style="padding-right:10px;vertical-align:middle;">`,
-			`<img src="`, esc(m.LogoURL), `" width="26" height="26" alt="`, esc(k.logoAlt+m.Nama), `" `,
-			`style="display:block;width:26px;height:26px;border:0;outline:none;text-decoration:none;color:#ffffff;`, font("600", "9px"), `"></td>`)
+			// alt kosong: namanya tertulis tepat di sebelahnya — pembaca layar tak menyebutnya dua kali.
+			`<img src="`, esc(m.LogoURL), `" width="26" height="26" alt="" `,
+			`style="display:block;width:26px;height:26px;border:0;outline:none;text-decoration:none;"></td>`)
 	}
 	tulis(`<td style="vertical-align:middle;`, font("800", "16px/1.2"), `color:#ffffff;">`, esc(m.Nama), `</td></tr></table>`)
 
@@ -622,6 +633,8 @@ func (s Surat) HTML(m Merek) string {
 			paragraf(p, atas)
 		}
 
+		// Nilai boleh patah di mana saja: alamat email atau tautan panjang tanpa itu melebarkan
+		// surel melewati layar ponsel. Labelnya tidak, supaya katanya tetap utuh.
 		if baris := s.rincianTerisi(); len(baris) > 0 {
 			tulis(`<table role="presentation" class="sb-lunak" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:`, jarak(`18px`),
 				` 0 0;background:`, warnaLunak, `;border-radius:12px;border-collapse:separate;">`)
@@ -632,7 +645,7 @@ func (s Surat) HTML(m Merek) string {
 				}
 				tulis(`<tr>`,
 					`<td class="sb-redup sb-garis" width="34%" style="padding:11px 12px 11px 16px;vertical-align:top;`, garis, font("400", "14px/1.5"), `color:`, warnaRedup, `;">`, esc(r.Label), `</td>`,
-					`<td class="sb-tinta sb-garis" style="padding:11px 16px 11px 0;vertical-align:top;`, garis, font("600", "14px/1.5"), `color:`, warnaTinta, `;">`, esc(r.Nilai), `</td>`,
+					`<td class="sb-tinta sb-garis" style="padding:11px 16px 11px 0;vertical-align:top;word-break:break-word;overflow-wrap:anywhere;`, garis, font("600", "14px/1.5"), `color:`, warnaTinta, `;">`, esc(r.Nilai), `</td>`,
 					`</tr>`)
 			}
 			tulis(`</table>`)
@@ -703,14 +716,20 @@ func (s Surat) HTML(m Merek) string {
 	}
 	tulis(`<br>© `, strconv.Itoa(time.Now().Year()), ` `, esc(m.Nama), `</td></tr>`)
 
-	tulis(`</table></td></tr></table></body></html>`)
+	tulis(`</table><!--[if mso]></td></tr></table><![endif]--></td></tr></table></body></html>`)
 	return b.String()
 }
 
-// TeksPolos merender versi text/plain untuk bagian multipart — klien tanpa HTML
+// TeksPolos sama dengan TeksPolosUntuk tanpa merek: kakinya hanya kalimat alasan.
+// Pakai TeksPolosUntuk supaya penerima teks polos juga tahu pengirimnya dan punya
+// jalan mengatur notifikasi.
+func (s Surat) TeksPolos() string { return s.TeksPolosUntuk(Merek{}) }
+
+// TeksPolosUntuk merender versi text/plain untuk bagian multipart — klien tanpa HTML
 // dan penyaring spam sama-sama menghargainya. Urutannya mengikuti versi HTML:
-// isi sampul (status, judul, sorotan, kode, tombol) lalu badan, lalu alasan.
-func (s Surat) TeksPolos() string {
+// isi sampul (status, judul, sorotan, kode, tombol), badan, lalu kaki m (alasan,
+// "Atur notifikasi", pengirim, "Tanya jawab").
+func (s Surat) TeksPolosUntuk(m Merek) string {
 	k := s.kamus()
 	var bagian []string
 	tambah := func(x string) {
@@ -767,7 +786,17 @@ func (s Surat) TeksPolos() string {
 		tambah(x)
 	}
 	tambah(s.Catatan)
-	tambah(s.Alasan)
+	kaki := []string{strings.TrimSpace(s.Alasan)}
+	if m.TautanPengaturan != "" {
+		kaki = append(kaki, k.aturNotif+": "+m.TautanPengaturan)
+	}
+	if m.Nama != "" {
+		kaki = append(kaki, k.otomatisA+m.Nama+k.otomatisB)
+	}
+	if tb := m.tautanBantuan(s.bahasa()); tb != "" {
+		kaki = append(kaki, strings.TrimSpace(k.bantuanA)+" "+k.tanyaJawab+": "+tb)
+	}
+	tambah(strings.Join(kaki, "\n"))
 	return strings.Join(bagian, "\n\n")
 }
 

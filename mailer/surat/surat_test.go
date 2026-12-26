@@ -145,7 +145,7 @@ func TestKerangkaKartuRincian(t *testing.T) {
 	for _, mau := range []string{
 		"Terpilih &lt;x&gt;", "#6ee7b7", "Assalamu’alaikum Ahmad &lt;b&gt;,", "BSW-1", "Bebas biaya penuh",
 		"Beasiswa &amp; Batch 1", "Yang terjadi selanjutnya", ">2</div>", "Lihat cicilan", "mengajukan beasiswa",
-		`alt="Logo Go Ngaji"`, "https://learning.gongaji.id/logogram-gongaji-white.png",
+		`logogram-gongaji-white.png" width="26" height="26" alt=""`,
 	} {
 		if !strings.Contains(h, mau) {
 			t.Fatalf("bagian kerangka hilang, mencari %q", mau)
@@ -180,6 +180,50 @@ func TestBahasaKerangka(t *testing.T) {
 	}
 	if SapaanSalam("") != "Assalamu’alaikum," {
 		t.Fatal("sapaan tanpa nama salah")
+	}
+}
+
+// Nilai rincian yang panjang tanpa spasi (alamat email, tautan) boleh patah di tengah;
+// tanpa itu surelnya melebar melewati layar ponsel 320–360 px.
+func TestRincianPanjangBolehPatah(t *testing.T) {
+	h := Surat{Judul: "J", Rincian: []Baris{{"Akun", "muhammadfauzan.rahman.alhafizh@contoh.id"}}}.HTML(merekUji())
+	sel := bagian(h[strings.Index(h, ">Akun</td>"):], `<td class="sb-tinta`, ">muhammadfauzan")
+	if !strings.Contains(sel, "word-break:break-word;") || !strings.Contains(sel, "overflow-wrap:anywhere;") {
+		t.Fatalf("sel nilai rincian tak boleh patah: %q", sel)
+	}
+}
+
+// Outlook desktop: tabel hantu 600px yang berpasangan, dan huruf cadangan yang tak
+// mengubah huruf kode. Klien lain membacanya sebagai komentar.
+func TestOutlookDesktop(t *testing.T) {
+	h := Surat{Judul: "J", Teks: "isi", Kode: "482107"}.HTML(merekUji())
+	if strings.Count(h, "<!--[if mso]>") != 3 || strings.Count(h, "<![endif]-->") != 3 {
+		t.Fatal("komentar bersyarat Outlook tak lengkap")
+	}
+	for _, mau := range []string{`<!--[if mso]><table role="presentation" width="600"`, `<!--[if mso]></td></tr></table><![endif]-->`, "*{font-family:Arial,sans-serif!important;}.sb-kode{font-family:Consolas"} {
+		if !strings.Contains(h, mau) {
+			t.Fatalf("penanganan Outlook kurang %q", mau)
+		}
+	}
+}
+
+// Teks polos bermerek menutup dengan kaki yang sama dengan HTML; tanpa merek
+// keluarannya persis seperti sebelumnya.
+func TestTeksPolosKaki(t *testing.T) {
+	m := merekUji()
+	m.TautanPengaturan = "https://learning.gongaji.id/profil/notifikasi"
+	s := Surat{Judul: "J", Teks: "isi", Alasan: "Kamu menerima email ini karena X."}
+	mau := "J\n\nisi\n\nKamu menerima email ini karena X.\nAtur notifikasi: https://learning.gongaji.id/profil/notifikasi\n" +
+		"Email otomatis dari Go Ngaji, mohon tidak dibalas.\nButuh bantuan? Tanya jawab: https://learning.gongaji.id/faq"
+	if got := s.TeksPolosUntuk(m); got != mau {
+		t.Fatalf("kaki teks polos:\n%s\nmau:\n%s", got, mau)
+	}
+	if got := s.TeksPolos(); got != "J\n\nisi\n\nKamu menerima email ini karena X." {
+		t.Fatalf("teks polos tanpa merek berubah:\n%s", got)
+	}
+	s.Bahasa = EN
+	if got := s.TeksPolosUntuk(m); !strings.Contains(got, "please do not reply.\nNeed help? Visit our FAQ: https://learning.gongaji.id/en/faq") {
+		t.Fatalf("kaki teks polos Inggris:\n%s", got)
 	}
 }
 

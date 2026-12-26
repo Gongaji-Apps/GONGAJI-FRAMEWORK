@@ -7,6 +7,16 @@ Selama `v0.x`, **breaking change boleh terjadi di minor version**. Setelah `v1.0
 
 ---
 
+## [v0.22.0] — surel: kaki teks polos, Outlook, dan ponsel sempit (tag git v0.0.76, 27 Des 2026)
+
+### Added
+- `Surat.TeksPolosUntuk(m Merek)`: versi teks polos yang menutup dengan kaki yang sama dengan HTML (alasan, "Atur notifikasi", pengirim, "Tanya jawab"). `TeksPolos()` tetap ada dan keluarannya tidak berubah; service sebaiknya pindah ke yang baru dengan merek yang sama dengan `HTML(m)`.
+
+### Fixed
+- Nilai tabel rincian yang panjang tanpa spasi (alamat email, tautan) kini boleh patah, jadi surel tidak lagi melebar di ponsel 320–360 px.
+- Outlook desktop: tabel hantu 600 px dan huruf Arial lewat `[if mso]` (dulu selebar jendela, berhuruf Times New Roman). Klien lain tidak membacanya.
+- Logo di sampul ber-`alt` kosong: namanya sudah tertulis di sebelahnya, jadi tidak dibacakan dua kali.
+
 ## [v0.21.0] — setelan rencana kueri untuk API (tag git v0.0.75, 26 Des 2026)
 
 ### Added
